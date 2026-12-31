@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taller de Mazmorras</title>
+<meta name="claude:search" content="Juego en español para aprender diseño de niveles. Se dibuja una mazmorra en una cuadrícula, se prueba en 2D o en primera persona y se superan misiones. Permite usar texturas y sprites de un archivo WAD propio, al estilo Doom, y enviar un nivel o una campaña con un enlace. Aspecto de barra de estado de juego clásico.">
+<style>
+@font-face{font-family:'Jersey 15';src:url(jersey-15-latin-400-normal.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Barlow;src:url(barlow-latin-400-normal.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Barlow;font-weight:600;src:url(barlow-latin-600-normal.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Barlow;font-weight:700;src:url(barlow-latin-700-normal.woff2) format('woff2');font-display:swap}
+:root{color-scheme:light dark;--bg:#d5d2cb;--card:#e9e6e0;--field:#f7f5f1;--btn:#dedbd4;--hi:#fbfaf7;--lo:#8f8a80;--ink:#1e1c19;--mute:#524d46;--line:#b3aea3;--acc:#9c2a1c;--on:#fff;--ok:#276329;--gold:#7d5700;--lamp:#eeb52e}
+@media(prefers-color-scheme:dark){:root{--bg:#1f1d1a;--card:#2c2a26;--field:#1c1a17;--btn:#3b3833;--hi:#5d5850;--lo:#0f0e0c;--ink:#ece6d8;--mute:#ada596;--line:#4b463f;--acc:#b83a22;--on:#fff;--ok:#8fcf8a;--gold:#e6b447}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;padding:14px}
+button,select,::file-selector-button{font:inherit;font-weight:600;color:var(--ink);background:var(--btn);border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);border-radius:3px;padding:5px 11px;cursor:pointer}
+button:hover:not(:disabled),::file-selector-button:hover{filter:brightness(1.07)}
+button:active:not(:disabled){border-color:var(--lo) var(--hi) var(--hi) var(--lo)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true],button.main{background:var(--acc);color:var(--on);border-color:#d97a68 #4d100a #4d100a #d97a68}
+button[aria-pressed=true]{border-color:#4d100a #d97a68 #d97a68 #4d100a}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:1px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1180px;margin:auto}
+h1,h2,.num,#endtext{font-family:'Jersey 15',Impact,sans-serif;font-weight:400;letter-spacing:.01em}
+h1{margin:0;font-size:38px;line-height:1}h2{font-size:25px;margin:0 0 6px;line-height:1.1}
+/* barra de estado: título, una luz por reto y marcador */
+.hud{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;background:#35322d;color:#ece6d8;border:3px solid;border-color:#6b655b #14120f #14120f #6b655b;padding:10px 16px;margin-bottom:10px}
+.hud .sub{margin:0;color:#bdb5a5;font-size:14px}.hud>div:first-child{flex:1 1 250px}
+#lamps{display:flex;flex-wrap:wrap;gap:9px}#lamps span{display:flex;gap:2px}
+#lamps i{width:9px;height:24px;background:#16140f;border:1px solid #000}#lamps i.on{background:#eeb52e;border-color:#ffe39a}
+.score{display:flex;align-items:baseline;gap:8px}.num{font-size:44px;line-height:1;color:#ff5a3c;text-shadow:2px 2px 0 #000}.score span+span{font-size:13px;color:#bdb5a5;max-width:80px;line-height:1.15}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cols{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:14px;margin-top:12px;align-items:start}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border:2px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:12px 14px;margin-bottom:12px}
+ul{list-style:none;padding:0;margin:8px 0}li{margin:4px 0;color:var(--mute)}li.ok{color:var(--ok);font-weight:600}
+a{color:inherit}.hint{font-size:13px;color:var(--mute);margin:4px 0}
+input[type=text],textarea,#menu input,#camp input{font:inherit;color:var(--ink);background:var(--field);border:2px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);border-radius:2px;padding:5px 8px;width:100%}
+input[type=range],input[type=checkbox]{accent-color:var(--acc);vertical-align:middle}
+input[type=file]{font:13px Barlow,system-ui,sans-serif;color:var(--mute);max-width:100%}::file-selector-button{margin-right:8px;font-size:13px;padding:3px 10px}
+select{padding:3px 6px;max-width:100%}summary{cursor:pointer;font-weight:600}
+/* retos */
+#missions{display:flex;flex-direction:column;gap:6px}
+#blocks{gap:3px;border-bottom:3px solid var(--lo)}#blocks button{border-bottom:0;border-radius:4px 4px 0 0;padding:6px 14px}#blocks small{margin-left:7px;font-weight:400;opacity:.8}
+#missions .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
+#missions .cards button{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;line-height:1.2;padding:8px 10px}
+#missions .cards small{font-weight:400;font-size:12px;opacity:.75;white-space:nowrap}
+#missions .cards button.won small{color:var(--gold);font-weight:700;opacity:1}#missions .cards button[aria-pressed=true] small{color:var(--on)}
+/* recursos */
+#res{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 20px;margin:10px 0}
+#res b{display:block;font-weight:600;margin-bottom:3px}#res .hint{margin:3px 0 0}
+/* piezas */
+#picks{gap:5px;align-items:stretch}#picks .card{display:flex}
+#picks button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:5px 6px;min-width:66px;font-size:12px;line-height:1.15}
+#picks .card button+button{min-width:0;padding:2px 3px;border-left-width:1px}
+#picks b{width:34px;height:34px;text-align:center;font-size:22px;line-height:34px}
+#picks canvas{width:34px!important;height:34px!important;margin:0!important;cursor:pointer;background:#0003;image-rendering:pixelated}
+#menu{margin-top:6px}#menu canvas{width:44px;height:44px;margin:0;cursor:pointer;background:#8883;image-rendering:pixelated}
+#menu input{margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;max-height:300px;overflow:auto}
+.grid small{font-weight:400;font-size:11px;color:var(--mute);line-height:1.2}.grid button[aria-pressed=true] small{color:var(--on)}.grid h3{grid-column:1/-1;margin:4px 0 0;font-size:14px}.grid button{font-size:12px;padding:4px;display:flex;flex-direction:column;align-items:center}
+.grid canvas{width:64px!important;height:64px!important}
+/* mapa y juego */
+canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;margin:8px 0}
+.tools{gap:6px 16px}.tools .row{gap:4px}
+#mapbox{position:relative;overflow:auto;max-height:80vh;margin:6px 0 0;border:3px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);background:#14120f;line-height:0}#mapbox canvas{margin:0}
+#mapbox.pan canvas{touch-action:auto;cursor:grab}
+#cursor{position:absolute;pointer-events:none;border:2px solid #fff;outline:2px solid #000;display:none}
+#msg{min-height:22px;font-weight:600;margin:8px 0 0}
+#pad{display:none;grid-template-columns:repeat(3,56px);gap:4px;justify-content:center;margin-top:8px}#pad button{height:44px}
+#end{text-align:center;margin:0 0 8px}#endtext{font-size:30px;margin:0 0 6px}#endtext.dead{color:var(--acc);font-size:40px}
+#soundbox{margin-top:10px}#soundbox .row{margin-top:8px;gap:8px 14px}
+.bar{height:8px;background:var(--field);border:1px solid var(--lo);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .4s}
+#found{border:2px solid var(--gold);padding:8px 10px}#found p{margin:4px 0 0}
+.think{background:var(--field);padding:8px 10px;margin:10px 0}
+#tips{list-style:disc;padding-left:20px}
+#camp{list-style:decimal;padding-left:22px}#camp li{margin-bottom:8px}
+#camp .row{gap:4px;margin-top:3px}#camp button{padding:1px 8px;font-size:13px}
+#link{margin-top:8px;font-size:13px}textarea{height:64px;font-size:13px;margin:8px 0 6px}
+#incoming{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--field);border:3px solid var(--lamp);padding:10px 14px;margin-bottom:10px}#incoming p{margin:0;flex:1 1 280px}
+@media(max-width:600px){h1{font-size:33px}
+#blocks{flex-wrap:nowrap;overflow-x:auto}#blocks button{flex:none;padding:6px 11px}
+#missions .cards{grid-template-columns:1fr 1fr}#missions .cards button{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px}
+#picks button{min-width:60px}}
+footer{font-size:13px;color:var(--mute);margin-top:6px}
+dialog{color:var(--ink);background:var(--card);border:4px solid var(--lamp);max-width:420px;width:calc(100% - 28px);text-align:center;padding:22px;overflow:hidden}
+dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:var(--gold)}
+#confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#confetti i{position:absolute;top:-12px;width:8px;height:12px;animation:fall 2.4s linear forwards}
+@keyframes fall{to{transform:translateY(520px) rotate(540deg);opacity:0}}
+</style>
+<div class="wrap">
+<header class="hud">
+  <div><h1>Taller de Mazmorras</h1><p class="sub">Dibuja un nivel, juégalo y aprende por qué funciona.</p></div>
+  <div id="lamps" aria-hidden="true"></div>
+  <div class="score"><span class="num" id="allnum"></span><span id="alltext"></span></div>
+</header>
+<div id="incoming" role="region" aria-label="Enlace recibido" hidden><p id="intext"></p><button type="button" class="main" id="inopen"></button><button type="button" id="inskip">Ahora no</button></div>
+<div id="missions" aria-label="Retos"></div>
+<div class="panel" id="res" style="margin-bottom:10px">
+  <div><label for="wad"><b>Recursos del juego (WAD)</b></label><input type="file" id="wad" accept=".wad" multiple>
+    <div id="wadinfo" class="hint">Carga un WAD de Doom, Doom II o Freedoom. Para un PWAD, selecciona a la vez el juego base. No se sube a ningún sitio.</div></div>
+  <div><label for="art"><b>Imágenes de otro juego (opcional)</b></label><input type="file" id="art" accept=".wad">
+    <div id="artinfo" class="hint">Por ejemplo, Heretic. Sus imágenes salen marcadas con ★ en los menús. Las reglas siguen siendo las de Doom.</div></div>
+</div>
+<div class="row" id="picks" aria-label="Piezas"></div>
+<div id="menu" class="panel" hidden></div>
+<div class="cols">
+<div>
+  <div class="row tools">
+    <div class="row"><button class="main" id="play3">▶ Jugar con el motor de Doom</button><button id="play">Probar en 2D</button></div>
+    <div class="row"><button id="undo" title="Ctrl+Z">Deshacer</button><button id="clear">Vaciar</button></div>
+    <div class="row"><button id="heat" aria-pressed="false">Ver ruta más corta</button><button id="showrooms" aria-pressed="false">Ver salas</button></div>
+  </div>
+  <div class="row tools" id="mapbar" style="margin-top:8px">
+    <label>Tamaño <select id="size"><option value="192">Pequeño (16 × 12)</option><option value="432">Mediano (24 × 18)</option><option value="768">Grande (32 × 24)</option><option value="1200">Enorme (40 × 30)</option></select></label>
+    <label>Zoom <input type="range" id="zoom" min="100" max="300" step="25" value="100"></label>
+    <button id="pan" aria-pressed="false" hidden>Mover el mapa</button>
+  </div>
+  <div id="msg" aria-live="polite"></div>
+  <div id="mapbox"><canvas id="c" width="640" height="480" aria-label="Mapa del nivel"></canvas><div id="cursor"></div></div>
+  <p class="hint" id="maphint">Haz clic o arrastra para colocar la pieza elegida. El botón derecho borra.</p>
+  <div id="fpbox" hidden>
+    <canvas id="fp" width="640" height="400" tabindex="0" aria-label="Vista en primera persona" style="image-rendering:pixelated;cursor:pointer;aspect-ratio:4/3"></canvas>
+    <div id="end" hidden><p id="endtext" role="alert"></p><button class="main" id="retry">Reintentar</button> <button id="back">Volver al editor</button></div>
+    <div class="row" id="sens" style="justify-content:center"><label>Sensibilidad del ratón <input type="range" id="speed" min="2" max="20" value="8"></label></div>
+    <div class="row" id="fppad" style="justify-content:center">
+      <button data-k="ArrowLeft">⟲ Girar</button><button data-k="w">▲ Avanzar</button><button data-k="ArrowRight">Girar ⟳</button>
+      <button data-k="a">◀ Lado</button><button data-k="s">▼ Atrás</button><button data-k="d">Lado ▶</button><button data-k=" ">Abrir / usar</button><button data-k="f">✦ Disparar</button>
+    </div>
+  </div>
+  <div id="pad"><span></span><button data-d="0,-1" aria-label="Arriba">▲</button><span></span><button data-d="-1,0" aria-label="Izquierda">◀</button><button data-d="0,1" aria-label="Abajo">▼</button><button data-d="1,0" aria-label="Derecha">▶</button></div>
+  <details class="panel" id="soundbox"><summary>Música y sonido</summary>
+    <div class="row">
+      <label>Música <select id="song" style="max-width:190px"><option value="">Sin música</option></select></label>
+      <button id="listen">♪ Escuchar</button>
+      <label><input type="checkbox" id="fx" checked> Efectos</label>
+      <label>o un audio tuyo <input type="file" id="audio" accept="audio/*"></label>
+    </div>
+  </details>
+</div>
+<div>
+  <div class="panel challenge"><h2><span id="mt"></span></h2><p id="ml"></p>
+    <div class="bar"><i id="gbar"></i></div><ul id="goals"></ul>
+    <details id="tipsbox"><summary>Pistas</summary><ul id="tips"></ul></details>
+    <p id="mq" class="think"></p>
+    <div id="found" hidden><b>Lo que has descubierto</b><p id="foundtext"></p></div></div>
+  <div class="panel"><h2>Compartir</h2>
+    <div class="row"><button class="main" id="share">Copiar enlace del nivel</button><button id="sharec">Copiar enlace de la campaña</button></div>
+    <input type="text" id="link" readonly aria-label="Enlace para compartir">
+    <p class="hint" id="sharehint">Para que otra persona pueda abrirlo, comparte antes esta página con el botón Compartir de Claude. Cada jugador carga su propio WAD; sin él puede probar el nivel en 2D.</p>
+    <details><summary>Con código, sin enlace</summary>
+      <textarea id="code" aria-label="Código o enlace de un nivel" placeholder="Pega aquí un código o un enlace"></textarea>
+      <div class="row"><button id="imp">Cargar lo pegado</button><button id="exp">Copiar mi código</button></div>
+    </details>
+  </div>
+  <div class="panel"><h2>Campaña</h2>
+    <p class="hint">Encadena hasta 8 niveles. Al salir de uno se carga el siguiente y conservas vida y armas.</p>
+    <ol id="camp"></ol>
+    <div class="row"><button id="cadd">Añadir el nivel actual</button><button class="main" id="cplay">▶ Jugar campaña</button><button id="cexp">Copiar código</button></div>
+  </div>
+</div>
+</div>
+<footer>Motor: <a href="https://github.com/ozkl/doomgeneric">doomgeneric</a> (código de Doom, GPL-2.0), con <a href="motor-fuente.txt">esta capa de navegador</a>.</footer>
+</div>
+<dialog id="party" aria-labelledby="ptitle">
+  <div id="confetti" aria-hidden="true"></div>
+  <h2 id="ptitle"></h2><p id="pname"></p>
+  <p><b>Lo que has descubierto</b><br><span id="plearn"></span></p>
+  <p id="pthink" class="think"></p>
+  <div class="row" style="justify-content:center"><button class="main" id="pnext"></button><button id="pstay">Seguir retocando</button></div>
+</dialog>
+<script src="retos.js"></script>
+<script src="nivel.js"></script>
+<script src="doom.js"></script>
+<script src="piel.js"></script>
+<script src="nombres.js"></script>
+<script src="musica.js"></script>
+<script>
+const S=40,SIZES={192:[16,12],432:[24,18],768:[32,24],1200:[40,30]},$=i=>document.getElementById(i);
+let W=16,H=12,view=null;
+const TOOLS=[['.','Suelo'],['#','Muro'],['P','Inicio'],['E','Salida'],['d','Puerta'],['k','Llave azul'],['D','Puerta azul'],['r','Llave roja'],['R','Puerta roja'],['y','Llave amarilla'],['Y','Puerta amarilla'],['I','Interruptor'],['G','Reja'],['m','Enemigo'],['^','Pinchos'],['h','Poción'],['t','Tesoro'],['w','Arma'],['x','Decoración']];
+const blank=()=>Array.from({length:W*H},(_,i)=>{const x=i%W,y=i/W|0;return !x||!y||x==W-1||y==H-1?'#':'.'});
+let st={v:3,m:0,maps:MISSIONS.map(()=>blank().join('')),done:[]},grid,vars={},tool='#',hist=[],game=null,path=false,beaten=false,info;
+function start(d){
+  try{const s=d.st||JSON.parse(localStorage.getItem('taller'));if(s&&s.maps){
+    if(!s.v||s.v<3){
+      /* guardados anteriores: cada nivel pasa al puesto que ahora ocupa su reto */
+      let old=s;
+      if(!s.v){const to=[0,2,4,5,6,7];old={v:2,m:to[s.m]||0,maps:[],done:[]};s.maps.forEach((m,i)=>{old.maps[to[i]]=m;old.done[to[i]]=s.done[i]})}
+      const now=[0,4,5,6,8,9,11,16],n={v:3,m:now[old.m]||0,maps:st.maps,done:[],won:[],vars:[],songs:[]};
+      now.forEach((to,i)=>{if(old.maps[i])n.maps[to]=old.maps[i];n.done[to]=old.done[i];n.won[to]=!!(old.won?old.won[i]:old.done[i]);n.vars[to]=(old.vars||[])[i];n.songs[to]=(old.songs||[])[i]});
+      st=n}else st=s}}catch(e){}
+  st.camp=st.camp||[];st.vars=st.vars||[];st.won=MISSIONS.map((m,i)=>!!(st.won?st.won[i]:st.done[i]));grid=[...st.maps[st.m]];vars={...st.vars[st.m]};campaign();refresh();
+}
+function save(){st.maps[st.m]=grid.join('');(st.vars=st.vars||[])[st.m]=vars;try{localStorage.setItem('taller',JSON.stringify(st))}catch(e){}}
+const nb=i=>[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>{const x=i%W+dx,y=(i/W|0)+dy;return x<0||y<0||x>=W||y>=H?-1:y*W+x}).filter(j=>j>=0);
+/* Búsqueda con estado: posición, llaves recogidas y puertas abiertas. Ignora enemigos y daño. */
+function solve(g,from,goal,ban=''){
+  const near=(p,on)=>on||nb(p).some(j=>g[j]=='I');
+  const q=[[from,'',near(from,false),[from]]],seen=new Set([from+'||'+q[0][2]]);
+  for(let n=0;n<q.length&&n<60000;n++){
+    const [p,has,on,trail]=q[n];if(p===goal||g[goal]=='X'&&nb(p).includes(goal))return trail;
+    for(const j of nb(p)){
+      const c=g[j];let k=has;
+      if(c=='#'||c=='I'||c=='X'||ban.includes(c)||(c=='G'&&!on)||('DRY'.includes(c)&&!k.includes(keyOf(c))))continue;
+      if('kry'.includes(c)&&!k.includes(c))k=[...k,c].sort().join('');
+      const w=near(j,on),id=j+'|'+k+'|'+w;if(!seen.has(id)){seen.add(id);q.push([j,k,w,[...trail,j]])}
+    }
+  }
+  return null;
+}
+/* Distancias andando desde varios puntos (las puertas cuentan como paso) */
+function dist(g,srcs){const d=Array(W*H).fill(Infinity),q=[...srcs];srcs.forEach(s=>d[s]=0);for(let n=0;n<q.length;n++)for(const j of nb(q[n]))if(g[j]!='#'&&g[j]!='I'&&g[j]!='X'&&d[j]==Infinity){d[j]=d[q[n]]+1;q.push(j)}return d}
+function analyze(){
+  const count={};TOOLS.forEach(t=>count[t[0]]=0);grid.forEach(c=>count[c]++);
+  const p=grid.indexOf('P'),e=grid.findIndex(c=>c=='E'||c=='X'),a={count,base:p>=0&&e>=0,solvable:false,len:0,needDoor:false,needAny:false,needGate:false,doorFirst:false,nearFoe:0,treasure:-1,trail:[]};
+  if(!a.base)return a;
+  const tr=solve(grid,p,e);const d=dist(grid,[p]);
+  a.nearFoe=Math.min(Infinity,...grid.map((c,i)=>c=='m'?d[i]:Infinity));
+  if(!tr)return a;
+  a.solvable=true;a.trail=tr;a.len=tr.length-(grid[e]=='X'?0:1);
+  a.needDoor=!solve(grid,p,e,'DRY');a.needAny=!solve(grid,p,e,'dDRY');a.needGate=!solve(grid,p,e,'G');
+  const min=ch=>Math.min(Infinity,...grid.map((c,i)=>c==ch?d[i]:Infinity));
+  a.doorFirst=a.needDoor&&Math.min(min('D'),min('R'),min('Y'))<Math.min(min('k'),min('r'),min('y'));
+  a.inner=grid.filter((c,i)=>c=='#'&&i%W&&i%W<W-1&&i>=W&&i<W*(H-1)).length;
+  measure(a,grid,p,e,d);
+  const off=dist(grid,tr);
+  grid.forEach((c,i)=>{if(c=='t'&&solve(grid,p,i))a.treasure=Math.max(a.treasure,off[i])});
+  return a;
+}
+const cv=$('c');let x=cv.getContext('2d');
+const KEYCOL={k:'#2f6fed',r:'#d63a2f',y:'#e2b714'},keyOf=c=>({D:'k',R:'r',Y:'y'})[c];
+function sprite(c,i,name){
+  const px=i%W*S,py=(i/W|0)*S,r=(col,a,b,w,h)=>{x.fillStyle=col;x.fillRect(px+a,py+b,w,h)},o=(col,a,b,rad)=>{x.fillStyle=col;x.beginPath();x.arc(px+a,py+b,rad,0,7);x.fill()};
+  r((i%W+(i/W|0))%2?'#d9c9a3':'#d2c199',0,0,S,S);
+  if(wad&&wadTile(c,px,py,name))return;
+  if(c=='#'){r('#57504a',0,0,S,S);r('#766d63',2,2,36,16);r('#766d63',2,21,17,16);r('#766d63',22,21,16,16)}
+  if(c=='P'){o('#2f7d4f',20,24,12);o('#f1c9a0',20,14,8);r('#2f7d4f',10,6,20,6)}
+  if(c=='E'){r('#3b2f2a',6,6,28,32);for(let n=0;n<4;n++)r('#e8d9a8',10+n*2,30-n*7,20-n*4,4)}
+  if('kry'.includes(c)){const q=KEYCOL[c];o(q,14,20,8);o('#d2c199',14,20,3);r(q,20,18,15,5);r(q,29,23,5,6)}
+  if('DRY'.includes(c)){r('#8a5426',3,2,34,36);r('#5e3816',19,2,2,36);o(KEYCOL[keyOf(c)],20,21,7);r('#2b1a0a',18,19,4,7)}
+  if(c=='d'){r('#a9773f',3,2,34,36);r('#6d4a24',19,2,2,36);o('#ddd',15,21,2);o('#ddd',25,21,2)}
+  if(c=='X'){r('#57504a',0,0,S,S);r('#bbb',11,7,18,26);r('#2f9e56',16,11,8,10)}
+  if(c=='I'){r('#57504a',0,0,S,S);r('#bbb',11,7,18,26);r('#c0392b',16,11,8,10)}
+  if(c=='G'){for(let n=0;n<5;n++)r('#3f4650',4+n*8,2,3,36);r('#3f4650',2,11,36,3);r('#3f4650',2,27,36,3)}
+  if(c=='w'){r('#444',6,18,28,7);r('#444',10,25,7,9);r('#8a5426',26,20,10,8)}
+  if(c=='x'){r('#8d8478',15,8,10,26);r('#a89e90',10,6,20,5);r('#a89e90',10,31,20,5)}
+  if(c=='m'){o('#b23a48',20,22,13);r('#b23a48',7,22,26,12);o('#fff',15,19,4);o('#fff',26,19,4);o('#222',16,20,2);o('#222',25,20,2)}
+  if(c=='^'){x.fillStyle='#6b7280';for(let n=0;n<3;n++){x.beginPath();x.moveTo(px+4+n*11,py+32);x.lineTo(px+10+n*11,py+10);x.lineTo(px+16+n*11,py+32);x.fill()}}
+  if(c=='h'){r('#e8eef5',16,6,8,10);o('#d6336c',20,25,11)}
+  if(c=='t'){r('#9a6428',6,14,28,20);r('#e2b714',6,21,28,4);r('#e2b714',17,19,6,10)}
+}
+function draw(){
+  const g=game?game.g:grid,v=game?game.v:vars;g.forEach((c,i)=>sprite(c,i,nameAt(c,v[i])));
+  if(game){sprite('P',game.p);if(g[game.p]=='^'){x.fillStyle='#f002';x.fillRect(game.p%W*S,(game.p/W|0)*S,S,S)}}
+  if(!game&&showRooms)rooms(g).forEach((r,n)=>{
+    x.fillStyle=`hsla(${n*67%360},70%,50%,.35)`;r.cells.forEach(i=>x.fillRect(i%W*S,(i/W|0)*S,S,S));
+    const mid=r.cells[r.cells.length>>1],px=mid%W*S+20,py=(mid/W|0)*S+20,c=r.links.length;
+    x.fillStyle='#000c';x.beginPath();x.arc(px,py,14,0,7);x.fill();x.fillStyle='#fff';x.font='bold 18px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillText(c,px,py+1);
+  });
+  if(!game&&path&&info.solvable){x.fillStyle='#1d4ed8';info.trail.slice(1,-1).forEach(i=>{x.beginPath();x.arc(i%W*S+20,(i/W|0)*S+20,5,0,7);x.fill()})}
+}
+let showRooms=false;
+$('showrooms').onclick=()=>{showRooms=!showRooms;$('showrooms').setAttribute('aria-pressed',showRooms);draw();if(showRooms)$('msg').textContent='Cada número indica las conexiones (puertas y rejas) de esa sala.'};
+function buttons(box,list,on,pick){box.innerHTML='';list.forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',on(i));b.onclick=()=>pick(i);box.appendChild(b)})}
+function icon(c){
+  const k=document.createElement('canvas');k.width=k.height=S;k.style.cssText='width:26px;height:26px;margin:0 6px 0 0;vertical-align:middle;cursor:pointer;display:inline-block';
+  const main=x;x=k.getContext('2d');sprite(c,0);x=main;return k;
+}
+/* ---------- Retos: progreso y felicitación ---------- */
+let pending=null;
+const title=i=>i<MISSIONS.length-1?`${i+1}. ${MISSIONS[i].n}`:MISSIONS[i].n;
+function select(i){stop();save();st.m=i;grid=[...st.maps[i]];vars={...(st.vars||[])[i]};hist=[];beaten=false;path=false;$('msg').textContent='';save();refresh()}
+function road(){
+  const total=MISSIONS.length-1,done=st.won.slice(0,total).filter(Boolean).length,box=$('missions'),had=document.activeElement&&document.activeElement.dataset.m;
+  $('lamps').replaceChildren(...BLOCKS.map((n,k)=>{const g=document.createElement('span');MISSIONS.forEach((m,i)=>{if(m.b==k&&i<total){const l=document.createElement('i');if(st.won[i])l.className='on';g.appendChild(l)}});return g}).filter(g=>g.childElementCount));
+  $('allnum').textContent=`${done}/${total}`;$('alltext').textContent=done==total?'¡taller completado!':'retos superados';
+  const here=MISSIONS[st.m].b,tabs=document.createElement('div'),row=document.createElement('div');
+  tabs.id='blocks';tabs.className='row';row.className='cards';
+  const button=(parent,html,on,pick,key)=>{const b=document.createElement('button');b.type='button';b.innerHTML=html;b.dataset.m=key;b.setAttribute('aria-pressed',on);b.onclick=pick;parent.appendChild(b);return b};
+  BLOCKS.forEach((name,k)=>{
+    const list=MISSIONS.map((m,i)=>i).filter(i=>MISSIONS[i].b==k),won=list.filter(i=>st.won[i]).length,free=list.includes(total);
+    button(tabs,free?'Libre':`${name}<small>${won}/${list.length}</small>`,k==here,()=>{if(k!=here)select(list.find(i=>!st.won[i])??list[0])},'b'+k);
+  });
+  MISSIONS.forEach((m,i)=>{
+    if(m.b!=here||i==total)return;
+    button(row,`<span>${title(i)}</span><small>${st.won[i]?'★ Superado':i==st.m?'En curso':'Pendiente'}</small>`,i==st.m,()=>select(i),i).className=st.won[i]?'won':'';
+  });
+  box.replaceChildren(tabs,row);
+  const act=tabs.querySelector('[aria-pressed=true]');if(act&&tabs.scrollWidth>tabs.clientWidth)tabs.scrollLeft=act.offsetLeft-tabs.offsetLeft-20;
+  if(had!==undefined)box.querySelector(`[data-m="${had}"]`)?.focus();
+  const m=MISSIONS[st.m];
+  $('tips').replaceChildren(...m.tips.map(t=>{const li=document.createElement('li');li.textContent=t;return li}));
+  $('found').hidden=!st.won[st.m];$('foundtext').textContent=m.learned;
+}
+function celebrate(){
+  if(pending===null||fps)return;const i=pending,total=MISSIONS.length-1;pending=null;
+  const all=st.won.slice(0,total).every(Boolean),next=[...Array(total).keys()].map(k=>(i+1+k)%total).find(k=>!st.won[k]);
+  $('ptitle').textContent=all?'¡Taller completado!':i==total?'¡Nivel superado!':['¡Bien hecho!','¡Excelente!','¡Gran trabajo!','¡Lo has logrado!'][i%4];
+  $('pname').textContent=all?'Has superado todos los retos.':i==total?'Tu nivel libre se puede completar.':`Reto superado: ${MISSIONS[i].n}`;
+  $('plearn').textContent=MISSIONS[i].learned;$('pthink').textContent=MISSIONS[i].q;
+  const go=next===undefined?total:next;
+  $('pnext').textContent=next===undefined?'Crear en modo libre →':'Siguiente reto →';
+  $('pnext').onclick=()=>{$('party').close();select(go)};$('pstay').onclick=()=>$('party').close();
+  $('confetti').replaceChildren(...Array.from({length:60},(_,k)=>{const c=document.createElement('i');c.style.cssText=`left:${Math.random()*100}%;background:hsl(${k*47%360} 75% 55%);animation-delay:${Math.random()*.8}s`;return c}));
+  $('party').showModal();
+}
+/* ---------- Tamaño y zoom del mapa ---------- */
+function setSize(n){
+  [W,H]=SIZES[n];
+  if(cv.width!=W*S||cv.height!=H*S){cv.width=W*S;cv.height=H*S}
+  $('size').value=n;
+}
+/* al cambiar de tamaño se conserva lo dibujado, contando desde arriba a la izquierda */
+function resize(n){
+  if(game||fps)return;
+  const [w,h]=SIZES[n],g=Array.from({length:w*h},(_,i)=>{const x=i%w,y=i/w|0;return !x||!y||x==w-1||y==h-1?'#':'.'}),v={};
+  let lost=0;
+  grid.forEach((c,i)=>{
+    const x=i%W,y=i/W|0;if(!x||!y||x==W-1||y==H-1)return;
+    if(x<w-1&&y<h-1){g[y*w+x]=c;if(vars[i])v[y*w+x]=vars[i]}else if(c!='.')lost++;
+  });
+  hist.push(snap());edit(g,v);
+  $('msg').textContent=lost?'Parte del nivel ha quedado fuera. «Deshacer» la recupera.':'';
+}
+$('size').onchange=e=>resize(+e.target.value);
+$('zoom').oninput=e=>{cv.style.width=e.target.value+'%';$('cursor').style.display='none';$('pan').hidden=e.target.value=='100'||!matchMedia('(pointer:coarse)').matches;if($('pan').hidden&&panning)$('pan').click()};
+function refresh(){
+  setSize(grid.length);
+  songList();info=analyze();const m=MISSIONS[st.m];prepare('level',info.base?levelCode():'');if(!info.base)$('link').value='';
+  road();
+  pickers();
+  $('mt').textContent=title(st.m);$('ml').textContent=m.l;$('mq').textContent='Reflexiona: '+m.q;
+  const goals=[...m.g,['Lo has superado jugando',()=>beaten||st.done[st.m]]];
+  $('goals').innerHTML=goals.map(([t,f])=>`<li class="${f(info)?'ok':''}">${f(info)?'✔':'○'} ${t}</li>`).join('');
+  $('gbar').style.width=100*goals.filter(g=>g[1](info)).length/goals.length+'%';
+  if(beaten&&m.g.every(g=>g[1](info))&&!st.done[st.m]){
+    const first=!st.won[st.m];st.done[st.m]=st.won[st.m]=true;save();$('msg').textContent='¡Reto superado!';
+    /* en primera persona, la felicitación espera a que el jugador vuelva al editor */
+    if(first){pending=st.m;if(!fps)setTimeout(celebrate,400)}
+    return refresh()}
+  draw();
+}
+function paint(ev){
+  if(game||fps)return;const r=cv.getBoundingClientRect(),cx=Math.floor((ev.clientX-r.left)/r.width*W),cy=Math.floor((ev.clientY-r.top)/r.height*H);
+  if(cx<0||cy<0||cx>=W||cy>=H)return;const i=cy*W+cx,t=erasing?'.':tool,n=wad&&t!='.'&&ROLES[t]?wad.pick[t]:undefined;if(grid[i]==t&&vars[i]===n)return;
+  if('PEX'.includes(t)){const same=t=='P'?'P':'EX';grid=grid.map((c,j)=>{if(!same.includes(c))return c;delete vars[j];return'.'})}
+  grid[i]=t;if(n)vars[i]=n;else delete vars[i];beaten=false;st.done[st.m]=false;save();refresh();
+}
+let down=false,erasing=false;
+cv.oncontextmenu=e=>e.preventDefault();
+/* recuadro que marca la casilla bajo el puntero */
+function hover(e){const c=$('cursor');if(!e||game||fps||panning){c.style.display='none';return}
+  const r=cv.getBoundingClientRect(),w=r.width/W,h=r.height/H,i=Math.floor((e.clientX-r.left)/w),j=Math.floor((e.clientY-r.top)/h);
+  if(i<0||j<0||i>=W||j>=H){c.style.display='none';return}
+  Object.assign(c.style,{display:'block',left:i*w+'px',top:j*h+'px',width:w+'px',height:h+'px'})}
+cv.addEventListener('pointermove',hover);cv.addEventListener('pointerleave',()=>hover());
+let panning=false;
+$('pan').onclick=()=>{panning=!panning;$('pan').setAttribute('aria-pressed',panning);$('mapbox').classList.toggle('pan',panning);hover()};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()=='z'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){e.preventDefault();$('undo').click()}});
+cv.onpointerdown=e=>{if(game||fps||panning)return;closeMenu();hist.push(snap());down=true;erasing=e.button==2;cv.setPointerCapture(e.pointerId);paint(e)};
+cv.onpointermove=e=>down&&paint(e);cv.onpointerup=cv.onpointercancel=()=>down=false;
+const snap=()=>JSON.stringify([grid.join(''),vars]);
+function edit(g,v={}){grid=g;vars=v;beaten=false;st.done[st.m]=false;save();refresh()}
+$('undo').onclick=()=>{if(!game&&!fps&&hist.length){const [g,v]=JSON.parse(hist.pop());edit([...g],v)}};
+$('clear').onclick=()=>{if(!game&&!fps){hist.push(snap());edit(blank())}};
+$('heat').onclick=()=>{path=!path;$('heat').setAttribute('aria-pressed',path);if(path&&!info.solvable)$('msg').textContent='Aún no hay ninguna ruta hasta la salida.';draw()};
+const hud=t=>$('msg').textContent=`Vida ${'♥'.repeat(Math.max(0,game.hp))} · Llaves ${[...game.keys].map(k=>({k:'azul',r:'roja',y:'amarilla'})[k]).join(', ')||'ninguna'} · Tesoros ${game.gold} ${t||''}`;
+function stop(){stop3();game=null;$('play').textContent='Probar en 2D';$('pad').style.display='none'}
+$('play').onclick=()=>{
+  if(fps)stop();
+  if(game){stop();$('msg').textContent='';return draw()}
+  if(!info.base){$('msg').textContent='Coloca primero un Inicio y una Salida.';return}
+  game={g:grid.map(c=>c=='P'?'.':c),p:grid.indexOf('P'),v:{...vars},hp:3,keys:'',gold:0,turn:0};
+  $('play').textContent='■ Volver a editar';$('pad').style.display='grid';hud('· Muévete con flechas o WASD. Choca con un enemigo para vencerlo.');draw();
+};
+function step(dx,dy){
+  if(!game)return;const g=game.g,cx=game.p%W+dx,cy=(game.p/W|0)+dy;if(cx<0||cy<0||cx>=W||cy>=H)return;
+  const j=cy*W+cx,c=g[j];let note='';
+  if(c=='#')return;
+  if(c=='X'){stop();beaten=true;refresh();if(!st.done[st.m])$('msg').textContent='¡Has activado la salida! Revisa los objetivos pendientes.';return}
+  if(c=='I'){g.forEach((v,i)=>{if(v=='G')g[i]='.'});hud('· ¡Se ha abierto algo!');return draw()}
+  if(c=='G')return hud('· La reja se abre desde un interruptor.');
+  if('DRY'.includes(c)&&!game.keys.includes(keyOf(c)))return hud('· Necesitas la llave de ese color.');
+  if(c=='m'){g[j]='.';note='· ¡Enemigo vencido!'}
+  else{
+    if('DRY'.includes(c))g[j]='.';
+    if(c=='d')g[j]='.';
+    if('kry'.includes(c)){if(!game.keys.includes(c))game.keys+=c;g[j]='.'}
+    if(c=='t'){game.gold++;g[j]='.'}
+    if(c=='w')g[j]='.';
+    if(c=='h'&&game.hp<3){game.hp++;g[j]='.'}
+    if(c=='^')game.hp--;
+    game.p=j;
+    if(c=='E'){stop();beaten=true;refresh();if(!st.done[st.m])$('msg').textContent='¡Has llegado a la salida! Revisa los objetivos pendientes.';return}
+  }
+  /* Los enemigos cercanos avanzan un turno de cada dos */
+  if(++game.turn%2==0){
+    const d=dist(g.map(v=>'DRYdG'.includes(v)?'#':v),[game.p]);
+    g.map((v,i)=>v=='m'&&d[i]<=5?i:-1).filter(i=>i>=0).forEach(i=>{
+      if(d[i]==1){game.hp--;note='· ¡Te han golpeado!';return}
+      const n=nb(i).find(k=>g[k]=='.'&&d[k]<d[i]&&k!=game.p);if(n!==undefined){g[n]='m';g[i]='.';game.v[n]=game.v[i];delete game.v[i]}
+    });
+  }
+  if(game.hp<=0){stop();draw();$('msg').textContent='Has caído. ¿Fue justo? Ajusta el nivel y vuelve a probar.';return}
+  hud(note);draw();
+}
+const DIR={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]};
+addEventListener('keydown',e=>{const v=DIR[e.key];if(game&&v){e.preventDefault();step(...v)}});
+document.querySelectorAll('#pad button').forEach(b=>b.onclick=()=>step(...b.dataset.d.split(',').map(Number)));
+$('exp').onclick=()=>{$('code').value=levelCode();$('code').select();copy($('code').value,'Código copiado.')};
+const levelCode=()=>grid.join('')+(Object.keys(vars).length?'|'+JSON.stringify(vars):'');
+function copy(text,done){const no=()=>$('msg').textContent='No se ha podido copiar solo: selecciona el texto del cuadro y cópialo.';
+  if(!navigator.clipboard)return no();navigator.clipboard.writeText(text).then(()=>$('msg').textContent=done,no)}
+/* El nivel o la campaña viajan dentro del propio enlace, comprimidos y escritos solo con letras y números */
+/* los enlaces apuntan a la propia dirección; dentro de Claude la página va enmarcada y usa la del artefacto */
+const OWN=window.top===window&&/^https?:$/.test(location.protocol),PAGE=OWN?location.origin+location.pathname:'https://claude.ai/artifact/9TqcQMKbt1a5hfNg1uzGUg',DIGITS='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const pipe=async(bytes,stream)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function pack(text){
+  let bytes=new TextEncoder().encode(text),mark='p1';
+  if(window.CompressionStream){bytes=await pipe(bytes,new CompressionStream('deflate-raw'));mark='z1'}
+  let n=BigInt('0x01'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')),out='';
+  while(n){out=DIGITS[Number(n%62n)]+out;n/=62n}
+  return mark+out;
+}
+async function unpack(code){
+  const m=/^([pz]1)([0-9A-Za-z]{1,20000})$/.exec(code);if(!m)throw Error();
+  let n=0n;for(const c of m[2])n=n*62n+BigInt(DIGITS.indexOf(c));
+  const hex=n.toString(16);let bytes=Uint8Array.from(hex.slice(1).match(/../g)||[],h=>parseInt(h,16));
+  if(m[1]=='z1')bytes=await pipe(bytes,new DecompressionStream('deflate-raw'));
+  if(bytes.length>60000)throw Error();
+  return new TextDecoder().decode(bytes);
+}
+/* los enlaces se preparan de antemano para poder copiarlos en el mismo clic */
+const links={level:'',camp:''},asked={};
+function prepare(kind,text){
+  if(asked[kind]===text)return;asked[kind]=text;links[kind]='';
+  if(!text)return;
+  pack(text).then(c=>{if(asked[kind]===text){links[kind]=PAGE+'#'+c;if(kind=='level')$('link').value=links[kind]}});
+}
+function share(kind,done){
+  if(!links[kind]){$('msg').textContent='El enlace aún se está preparando. Vuelve a pulsar.';return}
+  $('link').value=links[kind];$('link').select();copy(links[kind],done);
+}
+$('link').onfocus=e=>e.target.select();
+if(OWN)$('sharehint').textContent='Quien abra el enlace verá tu nivel. Cada jugador carga su propio WAD; sin él puede probarlo en 2D.';
+$('share').onclick=()=>{if(!info.base){$('msg').textContent='Coloca un Inicio y una Salida antes de compartir el nivel.';return}
+  share('level',info.solvable?'Enlace del nivel copiado.':'Enlace copiado. Aviso: este nivel todavía no se puede completar.')};
+$('sharec').onclick=()=>share('camp','Enlace de la campaña copiado.');
+function parseLevel(text){
+  const [v,...rest]=text.trim().split('|'),n=c=>v.split(c).length-1,images={};
+  try{for(const [k,m] of Object.entries(JSON.parse(rest.join('|')||'{}')))if(k<v.length&&typeof m=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(m))images[k]=m}catch(e){}
+  if(!SIZES[v.length]||!/^[.#PEXkDm^htdIGrRyYwx]+$/.test(v)||n('P')>1||n('E')+n('X')>1)return null;
+  return{grid:v,vars:images};
+}
+function load(text){
+  if(text.trim()[0]=='{')return loadCampaign(text);
+  const l=parseLevel(text);if(!l){$('msg').textContent='Ese código no es válido.';return}
+  stop();hist.push(snap());edit([...l.grid],l.vars);$('msg').textContent='Nivel cargado. «Deshacer» recupera el anterior.';
+}
+/* de un enlace pegado o de la dirección, la parte que va tras la almohadilla */
+const linkPart=t=>(/(?:^|#)([pz]1[0-9A-Za-z]+)\s*$/.exec(t.trim())||[])[1];
+$('imp').onclick=async()=>{const t=$('code').value,part=linkPart(t);
+  if(!part)return load(t);
+  try{load(await unpack(part))}catch(e){$('msg').textContent='Ese enlace está incompleto o dañado.'}};
+/* al llegar con un enlace se pregunta antes de tocar nada */
+let incoming=null;
+async function arrive(){
+  const part=linkPart(location.hash);if(!part)return;
+  const box=$('incoming'),open=$('inopen');let text;
+  try{text=await unpack(part)}catch(e){text=null}
+  let camp=null;if(text&&text[0]=='{')try{camp=JSON.parse(text).campaign}catch(e){}
+  const level=text&&!camp&&parseLevel(text);
+  box.hidden=false;open.hidden=false;
+  if(level){const [w,h]=SIZES[level.grid.length];$('intext').textContent=`Te han compartido un nivel de ${w} × ${h}. Se abrirá en Libre y sustituirá lo que tengas allí.`;open.textContent='Abrir el nivel'}
+  else if(Array.isArray(camp)){const mine=st.camp.length;$('intext').textContent=`Te han compartido una campaña de ${camp.length} ${camp.length==1?'nivel':'niveles'}.`+(mine?' Sustituirá la campaña que ya tienes.':'');open.textContent=mine?'Sustituir mi campaña':'Añadir la campaña'}
+  else{$('intext').textContent='El enlace está incompleto o dañado. Pide que te lo vuelvan a enviar.';open.hidden=true}
+  incoming=level?{level}:{camp:text};
+}
+$('inopen').onclick=()=>{
+  if(game||fps)stop();$('incoming').hidden=true;
+  if(incoming.level){const l=incoming.level;select(MISSIONS.length-1);hist.push(snap());edit([...l.grid],l.vars);$('msg').textContent='Nivel abierto. Pulsa «Probar en 2D» o carga un WAD para jugarlo.'}
+  else{replacing=incoming.camp;loadCampaign(incoming.camp);$('camp').scrollIntoView({block:'center'})}
+};
+$('inskip').onclick=()=>$('incoming').hidden=true;
+addEventListener('hashchange',arrive);
+
+/* ---------- Lectura de WAD ---------- */
+let wad=null,fps=null;
+const ROLES={'#':['Muro','tex',['STARTAN3','STARTAN2','GRAY1','STONE2']],'.':['Suelo','flat',['FLOOR4_8','FLOOR0_1','FLAT1']],C:['Techo','flat',['CEIL3_5','CEIL1_1','FLAT20']],
+E:['Salida','flat',['GATE3','GATE1','FLAT22','CEIL1_3']],X:['Salida','tex',['SW1EXIT','SW1STRTN','SW1BRCOM','SW1COMP']],'^':['Peligro','flat',['NUKAGE1','LAVA1','BLOOD1']],
+d:['Puerta','tex',['BIGDOOR2','DOOR3','DOOR1']],D:['Puerta azul','tex',['BIGDOOR1','BIGDOOR2','DOOR1']],R:['Puerta roja','tex',['BIGDOOR6','BIGDOOR5','DOOR3']],Y:['Puerta amarilla','tex',['BIGDOOR3','BIGDOOR4','DOOR1']],
+G:['Reja','tex',['BIGDOOR4','SPCDOOR3','BIGDOOR1','DOOR1']],I:['Interruptor','tex',['SW1BRCOM','SW1COMP','SW1STRTN','SW1BRN2']],
+m:['Enemigo','spr',['POSS','SPOS','CPOS','TROO','SARG','SKUL','HEAD','BOS2','BOSS','SKEL','FATT','PAIN','VILE','CYBR','SSWV'],true],
+k:['Llave azul','spr',['BKEY','BSKU'],true],r:['Llave roja','spr',['RKEY','RSKU'],true],y:['Llave amarilla','spr',['YKEY','YSKU'],true],
+h:['Poción','spr',['STIM','MEDI','BON1'],true],t:['Tesoro','spr',['BON2','ARM1','ARM2','SOUL','MEGA','BPAK','PSTR','PINV','PINS','PVIS','PMAP','SUIT'],true],
+w:['Arma','spr',['SHOT','MGUN','SGN2','LAUN','PLAS','CSAW','BFUG'],true],
+x:['Decoración','spr',['COLU','CBRA','CAND','ELEC','BAR1','COL1','COL2','COL3','COL4','TRE1','TRE2','TBLU','TGRN','TRED','SMBT','SMGT','SMRT','SMIT','POL1','POL5','FCAN','COL5','COL6','CEYE','FSKU','TLMP','TLP2','POL2','POL3','POL4','POL6','GOR1','GOR2','GOR3','GOR4','GOR5','HDB1','HDB2','HDB3','HDB4','HDB5','HDB6','POB1','POB2','BRS1','TRED'].filter((n,i,a)=>a.indexOf(n)==i),true]};
+/* cada imagen de otro juego va a un solo menú, según su nombre (Doom, Heretic y Hexen) */
+const KINDS={key:/^(.KEY|.SKU|.KYY|KEY.)$/,h:/^(STIM|MEDI|BON1|PTN.|SPHL)$/,w:/^(SHOT|SGN2|MGUN|LAUN|PLAS|CSAW|BFUG|W(?!TRH)...)$/,
+  t:/^(BON2|ARM.|BPAK|SOUL|MEGA|PSTR|PIN.|SUIT|PMAP|PVIS|SHLD|SHD2|BAGH|SPMP|INV.|PWBK|EGG.|FBMB|TRCH|SOAR|ATLP|AG..|GMPD|ASKU|ASK2|BMAN|GMAN|BRAC|BLST|HRAD|SPED|SUMN|TELO|PORK|PSBG|BOOS|MAN.)$/};
+/* ni decorado ni objeto: munición, proyectiles, sangre, humo y otros efectos */
+const NOISE=/^(CLIP|AMMO|SHEL|SBOX|ROCK|BROK|CELL|CELP|AM..|XPL.|SPSH|SOR2)$|FX|FOG|PUF|BLOD|BLUD|BLDR|BDRP|BDPL|BDSH|SPL|EXP|BFE|BFS|BAL[1-9]|APLS|APBX|MISL|PLSS|PLSE|IFOG|SHRD|^PLAY|^(PUNG|PISG|PISF|SHTG|SHTF|SHT2|CHGG|CHGF|MISG|MISF|SAWG|PLSG|PLSF|BFGG|BFGF|GAUN|GWND|BEAK|STFF|CRBW|BLSR|HROD|PHNX|MACE|RAXE|SPAX|PSKL|FRB1|VFBL|VTFB|SFFI|SLDG|TELE|LVAS|SKH.|.DTH)$/;
+const kindOf=c=>'kry'.includes(c)?'key':c;
+/* quita lo que es idéntico a algo que ya trae el juego base */
+function repeated(type,n){
+  const memo=skin.memo&&skin.memo.wad==wad?skin.memo:(skin.memo={wad,map:new Map()}),id=type+n;
+  if(!memo.map.has(id)){let same=false;
+    try{if(wad.names[type].includes(n)){const a=wad.get(type,n),b=skin.get(type,n);same=a.w==b.w&&a.h==b.h&&a.d.every((v,i)=>v===b.d[i])}}catch(e){}
+    memo.map.set(id,same)}
+  return memo.map.get(id);
+}
+function extras(c){
+  const type=ROLES[c][1];
+  if(type!='spr')return skin.names[type].filter(n=>FITS[c](n,skin.names[type])&&firstFrame(n,skin.names[type])&&!repeated(type,n));
+  if(c=='m')return skin.rotating.filter(n=>!NOISE.test(n)&&!repeated('spr',n));
+  return skin.still.filter(n=>{
+    if(skin.rotating.includes(n)||repeated('spr',n))return false;
+    if(c!='x')return KINDS[kindOf(c)].test(n);
+    if(NOISE.test(n)||Object.values(KINDS).some(k=>k.test(n)))return false;
+    try{const a=skin.get('spr',n);return a.w>=8&&a.h>=8}catch(e){return false}});
+}
+/* en los objetos solo se ofrece lo que el motor sabe colocar */
+let skin=null;
+/* qué imágenes corresponden a cada pieza, según su nombre (Doom, Heretic y Hexen) */
+const isSwitch=(n,all)=>/^SW/.test(n)&&!/(ON|_DN|_MD)$/.test(n)&&!(/^SW2/.test(n)&&all.includes('SW1'+n.slice(3)));
+const isDoor=n=>/^(BIG|SPC|EXIT)DOOR|^TEKBRON|^DOOR(?!TRAK|STOP|BLU|RED|YEL|HI)|^D_|DOOR\d*$/.test(n);
+const isGate=n=>/GATE|GATM|GRATE|GRTE|BARS|^MIDGR|MIDBAR|FENCE|PORTC/.test(n);
+const isHazard=n=>/^(NUKAGE|LAVA|BLOOD|SLIME0[1-8]|FWATER|SWATER|FLTLAVA|FLTSLUD|FLTWAWA|FLTFLWW|FLATHUH|X_)/.test(n);
+const isPad=n=>/^(GATE\d|FLTTELE|TELE|FLAT22|F_023)/.test(n);
+const FITS={'#':(n,all)=>!/^(SW|SKY|AAS)/.test(n)&&!isDoor(n),I:isSwitch,X:isSwitch,d:isDoor,D:isDoor,R:isDoor,Y:isDoor,
+  G:n=>isGate(n)||/^(BIGDOOR[47]|SPCDOOR)/.test(n),'^':isHazard,E:isPad,'.':n=>!isHazard(n)&&!isPad(n),C:n=>!isHazard(n)&&!isPad(n)};
+const ANIMATED=/^(NUKAGE|FWATER|SWATER|LAVA|BLOOD|SLIME0|BFALL|SFALL|BLODGR|BLODRIP|SLADRIP|FIREBLU|FIRELAV|FIREMAG|GSTFONT|ROCKRED|DBRAIN|FLTWAWA|FLTLAVA|FLTSLUD|FLTFLWW|FLATHUH|FLTTELE)(\d+)$/;
+const firstFrame=(n,all)=>{const m=n.match(ANIMATED);return!m||!all.some(o=>{const k=o.match(ANIMATED);return k&&k[1]==m[1]&&+k[2]<+m[2]&&(m[1]!='SLIME0'||+m[2]<5)})};
+const KEYNAMES=['BKEY','BSKU','RKEY','RSKU','YKEY','YSKU'];
+const options=c=>{const [,type,prefs,only]=ROLES[c];
+  const extra=skin?extras(c).map(n=>'+'+n):[];
+  if(only)return[...extra,...('kry'.includes(c)?KEYNAMES:prefs).filter(n=>wad.names[type].includes(n))];
+  const all=wad.names[type],own=all.filter(n=>FITS[c](n,all)&&firstFrame(n,all));
+  return[...extra,...(own.length||extra.length?own:all)]};
+const fetchArt=(type,n)=>n[0]=='+'?skin.get(type,n.slice(1)):wad.get(type,n);
+function readWad(buffers){
+  const lumps=[];
+  for(const buf of buffers){
+    const v=new DataView(buf),u=new Uint8Array(buf),str=(o,n)=>String.fromCharCode(...u.subarray(o,o+n)).split('\0')[0].toUpperCase();
+    if(buf.byteLength<12||!/^[IP]WAD$/.test(str(0,4)))throw Error('No es un archivo WAD.');
+    const n=v.getInt32(4,true),dir=v.getInt32(8,true);let zone='';
+    for(let i=0;i<n;i++){
+      const o=dir+i*16,pos=v.getInt32(o,true),size=v.getInt32(o+4,true),name=str(o+8,8);
+      if(/^(F|FF)_START$/.test(name))zone='flat';else if(/^(S|SS)_START$/.test(name))zone='spr';else if(/^(F|FF|S|SS)_END$/.test(name))zone='';
+      lumps.push({name,zone,data:u.subarray(pos,pos+size)});
+    }
+  }
+  const by=new Map(),flats=new Map(),sprites=new Map();
+  for(const l of lumps){by.set(l.name,l.data);if(l.zone=='flat'&&l.data.length>=4096)flats.set(l.name,l.data);if(l.zone=='spr'&&l.data.length)sprites.set(l.name,l.data)}
+  const pal=by.get('PLAYPAL');if(!pal)throw Error('Falta la paleta. Selecciona también el WAD base del juego.');
+  const color=Array.from({length:256},(_,i)=>(255<<24|pal[i*3+2]<<16|pal[i*3+1]<<8|pal[i*3])>>>0);
+  const view=d=>new DataView(d.buffer,d.byteOffset,d.byteLength);
+  function blit(img,d,ox,oy){
+    if(!d||d.length<8||d[0]==137&&d[1]==80)return;
+    const v=view(d),w=v.getInt16(0,true);
+    for(let cx=0;cx<w;cx++){
+      if(cx+ox<0||cx+ox>=img.w)continue;
+      let o=v.getInt32(8+cx*4,true),top=-1;
+      while(o<d.length&&d[o]!=255){
+        top=d[o]<=top?top+d[o]:d[o];const len=d[o+1];
+        for(let j=0;j<len;j++){const y=top+j+oy;if(y>=0&&y<img.h)img.d[y*img.w+cx+ox]=color[d[o+3+j]]}
+        o+=len+4;
+      }
+    }
+  }
+  const make=(w,h)=>{if(w<1||h<1||w>2048||h>2048)throw Error('Imagen con un tamaño no válido.');return{w,h,d:new Uint32Array(w*h)}};
+  const pn=by.get('PNAMES'),pnames=[],texdefs=new Map();
+  if(pn){const v=view(pn);for(let i=0;i<v.getInt32(0,true);i++)pnames.push(String.fromCharCode(...pn.subarray(4+i*8,12+i*8)).split('\0')[0].toUpperCase())}
+  for(const t of ['TEXTURE1','TEXTURE2']){
+    const d=by.get(t);if(!d)continue;const v=view(d);
+    for(let i=0;i<v.getInt32(0,true);i++){const o=v.getInt32(4+i*4,true);texdefs.set(String.fromCharCode(...d.subarray(o,o+8)).split('\0')[0].toUpperCase(),[v,o])}
+  }
+  const cache=new Map();
+  function get(type,name){
+    const id=type+name;if(cache.has(id))return cache.get(id);
+    let img=null;
+    if(type=='tex'){const [v,o]=texdefs.get(name);img=make(v.getInt16(o+12,true),v.getInt16(o+14,true));
+      for(let i=0;i<v.getInt16(o+20,true);i++){const q=o+22+i*10;blit(img,by.get(pnames[v.getInt16(q+4,true)]),v.getInt16(q,true),v.getInt16(q+2,true))}}
+    else if(type=='flat'){img=make(64,64);const d=flats.get(name);for(let i=0;i<4096;i++)img.d[i]=color[d[i]]}
+    else{const key=[...sprites.keys()].find(k=>k.startsWith(name+'A0'))||[...sprites.keys()].find(k=>k.startsWith(name+'A1'));
+      const d=sprites.get(key),v=view(d);img=make(v.getInt16(0,true),v.getInt16(2,true));blit(img,d,0,0)}
+    cache.set(id,img);return img;
+  }
+  const names={tex:[...texdefs.keys()].sort(),flat:[...flats.keys()].sort(),spr:[...new Set([...sprites.keys()].filter(k=>/^....A[01]/.test(k)).map(k=>k.slice(0,4)))].sort()};
+  if(!names.tex.length||!names.flat.length)throw Error('No encuentro texturas y suelos. Selecciona también el WAD base del juego.');
+  const image=d=>{const v=view(d),img=make(v.getInt16(0,true),v.getInt16(2,true));blit(img,d,0,0);return img};
+  return{get,names,image,lumps,doom:by.has('STBAR'),rotating:[...new Set([...sprites.keys()].filter(k=>/^....A[1-8]/.test(k)).map(k=>k.slice(0,4)))].sort(),
+    still:[...new Set([...sprites.keys()].filter(k=>/^....A0/.test(k)).map(k=>k.slice(0,4)))].sort(),pick:{},files:buffers.map(b=>new Uint8Array(b)),map01:by.has('MAP01')};
+}
+/* imagen por defecto de una pieza, y la que usa una ya colocada */
+const fallback=c=>ROLES[c][2].find(n=>wad.names[ROLES[c][1]].includes(n))||wad.names[ROLES[c][1]][0];
+const nameAt=(c,v)=>!wad||!ROLES[c]||c=='.'||c=='C'?undefined:v&&options(c).includes(v)?v:fallback(c);
+function art(c,name){
+  const n=name||wad&&wad.pick[c];
+  if(n)try{return fetchArt(ROLES[c][1],n)}catch(e){}
+  return null;
+}
+const thumbs=new WeakMap();
+function canvasOf(img){
+  if(!thumbs.has(img)){const c=document.createElement('canvas');c.width=img.w;c.height=img.h;const g=c.getContext('2d'),d=g.createImageData(img.w,img.h);new Uint32Array(d.data.buffer).set(img.d);g.putImageData(d,0,0);thumbs.set(img,c)}
+  return thumbs.get(img);
+}
+function wadTile(c,px,py,name){
+  if(c=='P')return false;
+  const item='mkryhtwx'.includes(c),base=item?art('.'):art(c,name),a=item&&art(c,name);
+  if(!base||(item&&!a))return false;
+  x.imageSmoothingEnabled=false;x.drawImage(canvasOf(base),px,py,S,S);
+  if(a){const f=Math.min(1,S/Math.max(a.w,a.h))*(a.w>32?1:.8);x.drawImage(canvasOf(a),px+(S-a.w*f)/2,py+S-a.h*f-2,a.w*f,a.h*f)}
+  if('DRY'.includes(c)){x.fillStyle=KEYCOL[keyOf(c)];x.fillRect(px,py,6,S);x.fillRect(px+S-6,py,6,S)}
+  if(c=='G'){x.fillStyle='#222';for(let n=0;n<5;n++)x.fillRect(px+3+n*8,py,3,S)}
+  return true;
+}
+/* miniatura cuadrada de un recurso */
+function thumb(type,name){
+  const k=document.createElement('canvas');k.width=k.height=64;
+  k.paint=()=>{try{const a=fetchArt(type,name),f=Math.min(type=='spr'?1.5:64,64/Math.max(a.w,a.h)),g=k.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(canvasOf(a),(64-a.w*f)/2,(64-a.h*f)/2,a.w*f,a.h*f)}catch(e){}};
+  return k;
+}
+/* puertas, llaves y salidas comparten botón; aquí se guarda la variante elegida */
+const GROUPS={door:'dDRY',key:'kry',exit:'EX'},sub={door:'d',key:'k',exit:'E'};
+const groupOf=c=>Object.keys(GROUPS).find(g=>GROUPS[g].includes(c));
+const LABELS={d:'Puerta',D:'Puerta azul',R:'Puerta roja',Y:'Puerta amarilla',k:'Llave azul',r:'Llave roja',y:'Llave amarilla',E:'Salida',X:'Salida'};
+const CHIPS={d:'Sin llave',D:'Azul',R:'Roja',Y:'Amarilla',k:'Azul',r:'Roja',y:'Amarilla'};
+const keyColor=n=>/^B(KEY|SKU)|^\+BKYY/.test(n)?'k':/^R(KEY|SKU)|^\+AKYY/.test(n)?'r':/^Y(KEY|SKU)|^\+CKYY/.test(n)?'y':null;
+const UNLOCK=['.#PEXx','d','kDrRyY','IG','mhw','t','^',''];
+const unlocked=()=>st.m==7?TOOLS.map(t=>t[0]).join('')+'X':UNLOCK.slice(0,st.m+1).join('');
+let openRole=null,watcher=null;
+function closeMenu(){openRole=null;if(watcher)watcher.disconnect();$('menu').hidden=true;$('menu').innerHTML='';document.querySelectorAll('#picks [data-role]').forEach(b=>b.setAttribute('aria-expanded','false'))}
+function openMenu(id){
+  if(openRole==id)return closeMenu();
+  closeMenu();openRole=id;showMenu();
+}
+/* aplica una elección: c es la pieza y n la imagen */
+function choose(c,n){
+  const g=groupOf(c);
+  if(g=='key'){c=(n[0]!='+'&&keyColor(n))||keyColor(n)||sub.key}
+  if(g=='door')c=sub.door;
+  if(g)sub[g]=c;
+  wad.pick[c]=n;if(c!='.'&&c!='C')tool=c;closeMenu();refresh();
+}
+function chip(g,c){
+  const before=wad.pick[sub[g]];sub[g]=c;tool=c;
+  if(g=='door'||before&&before[0]=='+')wad.pick[c]=before;
+  pickers();showMenu();
+}
+function showMenu(){
+  const id=openRole,menu=$('menu'),group=GROUPS[id]?id:null;
+  if(watcher)watcher.disconnect();menu.innerHTML='';menu.hidden=false;
+  const sections=group=='exit'?[['Interruptores','X'],['Baldosas','E']]:[['',group?sub[group]:id]];
+  const label=group?{door:'puerta',key:'llave',exit:'salida'}[group]:ROLES[id][0].toLowerCase();
+  if(group&&group!='exit'){
+    const row=document.createElement('div');row.className='row';row.style.marginTop='8px';row.append(group=='door'?'Cerradura:':'Abre la puerta:');
+    for(const c of GROUPS[group])if(unlocked().includes(c)){const b=document.createElement('button');b.textContent=CHIPS[c];b.style.borderBottom=c=='d'?'':'4px solid '+KEYCOL[keyOf(c)||c];b.setAttribute('aria-pressed',sub[group]==c);b.onclick=()=>chip(group,c);row.appendChild(b)}
+    menu.appendChild(row);
+  }
+  const search=document.createElement('input'),list=document.createElement('div');
+  search.placeholder='Buscar en '+label+'…';search.setAttribute('aria-label',search.placeholder);list.className='grid';
+  watcher=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.paint();watcher.unobserve(e.target)}}),{root:list,rootMargin:'150px'});
+  const fill=()=>{
+    watcher.disconnect();list.innerHTML='';
+    for(const [title,c] of sections){
+      if(title){const h=document.createElement('h3');h.textContent=title;list.appendChild(h)}
+      for(const n of options(c).filter(n=>n.replace('+','').includes(search.value.trim().toUpperCase()))){
+        const type=ROLES[c][1],b=document.createElement('button'),k=thumb(type,n);const about=type=='spr'&&SPRITE_NAMES[n.replace('+','')];
+        b.append(k,n[0]=='+'?n.slice(1)+' ★':n);if(about&&n[0]!='+'){const s=document.createElement('small');s.textContent=about;b.appendChild(s)}
+        b.setAttribute('aria-pressed',wad.pick[c]==n&&(!group||sub[group]==c));b.onclick=()=>choose(c,n);list.appendChild(b);watcher.observe(k);
+      }
+    }
+  };
+  search.oninput=fill;menu.append(search,list);fill();
+}
+function pickers(){
+  const box=$('picks'),open=unlocked();
+  if(!open.includes(tool))tool='#';
+  for(const g in GROUPS)if(!open.includes(sub[g]))sub[g]=GROUPS[g][0];
+  if(wad)for(const c in ROLES){const all=options(c);if(!all.includes(wad.pick[c]))wad.pick[c]=ROLES[c][2].find(n=>all.includes(n))||all[0]}
+  box.innerHTML='';
+  /* borrar, las piezas desbloqueadas y, con WAD, el aspecto de suelo y techo */
+  const done=new Set(),list=[['.','Borrar']];
+  for(const [t,label] of TOOLS){
+    const g=groupOf(t);
+    if(t=='.'||!open.includes(t)||done.has(g))continue;
+    if(g){done.add(g);list.push([sub[g],LABELS[sub[g]],false,g])}else list.push([t,label]);
+  }
+  if(wad)list.push(['.','Suelo',true],['C','Techo',true]);
+  for(const [c,label,look,g] of list){
+    const card=document.createElement('div'),main=document.createElement('button'),name=wad&&ROLES[c]&&wad.pick[c],erase=c=='.'&&!look,id=g||c;
+    card.className='card';
+    let pic;
+    if(erase){pic=document.createElement('b');pic.textContent='✕'}
+    else if(name){pic=thumb(ROLES[c][1],name);pic.paint()}
+    else pic=icon(c);
+    main.append(pic,label);
+    const gallery=ROLES[c]&&wad&&!erase;
+    if(look){main.title='Cambiar el aspecto';main.lastChild.textContent=label+' ▾';main.dataset.role=id;main.setAttribute('aria-expanded',openRole==id);main.onclick=()=>openMenu(id);card.appendChild(main)}
+    else{
+      main.setAttribute('aria-pressed',tool==c);main.onclick=()=>{tool=c;closeMenu();pickers()};card.appendChild(main);
+      if(gallery){const more=document.createElement('button');more.textContent='▾';more.title='Cambiar imagen';more.setAttribute('aria-label','Cambiar imagen: '+(g?{door:'Puerta',key:'Llave',exit:'Salida'}[g]:label));more.dataset.role=id;more.setAttribute('aria-expanded',openRole==id);more.onclick=()=>{tool=c;openMenu(id);pickers()};card.appendChild(more)}
+    }
+    box.appendChild(card);
+  }
+}
+$('wad').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  try{
+    const bufs=await Promise.all(files.map(f=>f.arrayBuffer()));
+    bufs.sort((a,b)=>new Uint8Array(a)[0]-new Uint8Array(b)[0]); /* IWAD antes que PWAD */
+    stop();closeMenu();const next=readWad(bufs);
+    if(!next.doom)throw Error('Este WAD no es de Doom. Carga aquí Doom o Freedoom y añade el otro en «Imágenes de otro juego».');
+    wad=next;sub.exit='X';refresh();
+    $('wadinfo').textContent=`Cargado: ${files.map(f=>f.name).join(', ')} · ${wad.names.tex.length} texturas, ${wad.names.flat.length} suelos, ${wad.names.spr.length} sprites.`;
+  }catch(err){wad=null;closeMenu();refresh();$('wadinfo').textContent='No se pudo cargar: '+err.message}
+};
+$('art').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const next=readWad([await f.arrayBuffer()]);stop();closeMenu();skin=next;
+    if(wad){for(const c in wad.pick)if(String(wad.pick[c]).startsWith('+'))delete wad.pick[c];refresh()}
+    $('artinfo').textContent=`${f.name}: ${skin.names.tex.length} texturas, ${skin.names.flat.length} suelos, ${skin.rotating.length+skin.still.length} sprites. `+(wad?'Elígelos en los menús (★).':'Carga ahora arriba un WAD de Doom o Freedoom.');
+  }catch(err){$('artinfo').textContent='No se pudo cargar: '+err.message}
+};
+/* ---------- Música: pistas del WAD o un archivo propio, una por misión ---------- */
+const player=new Audio();player.loop=true;
+function songList(){
+  const sel=$('song'),want=(st.songs||[])[st.m]||'';sel.length=1;
+  for(const [w,mark] of [[wad,''],[skin,'+']])if(w)for(const l of w.lumps)if(Music.isSong(l.data))sel.add(new Option(l.name+(mark?' ★':''),mark+l.name));
+  if(player.src)sel.add(new Option('Mi archivo: '+player.dataset.name,'file'));
+  sel.value=want;if(sel.selectedIndex<0)sel.value='';
+}
+function stopSong(){Music.stop();player.pause();$('listen').textContent='♪ Escuchar'}
+function startSong(v=$('song').value){
+  stopSong();if(!v)return false;
+  try{
+    if(v=='file'){player.currentTime=0;player.play().catch(()=>$('msg').textContent='No se puede reproducir ese archivo.')}
+    else{const w=v[0]=='+'?skin:wad,name=v.replace('+','');if(!Music.play(w.lumps.findLast(l=>l.name==name).data))return false}
+  }catch(e){$('msg').textContent='No se pudo leer esa pista.';return false}
+  $('listen').textContent='■ Parar música';return true;
+}
+$('song').onchange=()=>{(st.songs=st.songs||[])[st.m]=$('song').value;save();if(Music.playing()||!player.paused)startSong()};
+$('listen').onclick=()=>{if(Music.playing()||!player.paused)stopSong();else if(!startSong())$('msg').textContent=wad?'Elige antes una pista.':'Carga un WAD o un archivo de audio.'};
+$('audio').onchange=e=>{const f=e.target.files[0];if(!f)return;stopSong();if(player.src)URL.revokeObjectURL(player.src);player.src=URL.createObjectURL(f);player.dataset.name=f.name;
+  (st.songs=st.songs||[])[st.m]='file';save();songList()};
+/* ---------- Primera persona: motor de Doom ---------- */
+let loading=false,run=0;
+const fv=$('fp'),fx=fv.getContext('2d'),image=fx.createImageData(640,400);
+const KEYS={w:0xad,ArrowUp:0xad,s:0xaf,ArrowDown:0xaf,ArrowLeft:0xac,ArrowRight:0xae,a:0xa0,d:0xa1,' ':0xa2,e:0xa2,f:0xa3,Enter:13,Escape:27,y:121,n:110,Shift:0xb6,Tab:9};
+const norm=k=>k.length==1?k.toLowerCase():k,held=new Set();
+function send(code,on){if(!fps||!fps.mod||fps.over&&on&&!(fps.dead&&(code==121||code==110)))return;if(on==held.has(code))return;on?held.add(code):held.delete(code);fps.mod._web_key(code,on?1:0)}
+addEventListener('keydown',e=>{const c=KEYS[norm(e.key)];if(fps&&fps.dead){const k=norm(e.key),a=k=='s'||k=='y'?121:k=='n'||k=='Escape'?110:0;
+  if(a){e.preventDefault();if(!e.repeat){send(a,true);setTimeout(()=>send(a,false),120)}}return}
+  if(fps&&c){e.preventDefault();send(c,true)}});
+addEventListener('keyup',e=>{const c=KEYS[norm(e.key)];if(c)send(c,false)});
+addEventListener('blur',()=>[...held].forEach(c=>send(c,false)));
+/* Ratón: con el cursor capturado gira al moverlo; si la vista no permite capturarlo, se gira arrastrando */
+let drag=null;
+const turn=dx=>{if(fps&&fps.mod&&!fps.over)fps.mod._web_mouse(Math.round(dx*$('speed').value))};
+const locked=()=>document.pointerLockElement===fv;
+fv.oncontextmenu=e=>e.preventDefault();
+fv.onpointerdown=e=>{
+  fv.focus();
+  if(e.button==2){send(0xa2,true);return}
+  if(locked()){send(0xa3,true);return}
+  drag={x:e.clientX,moved:0};fv.setPointerCapture(e.pointerId);
+  if(e.pointerType=='mouse')try{const p=fv.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(err){}
+};
+fv.onpointermove=e=>{
+  if(locked())return turn(e.movementX);
+  if(drag){const dx=e.clientX-drag.x;drag.x=e.clientX;drag.moved+=Math.abs(dx);turn(dx*2)}
+};
+fv.onpointerup=fv.onpointercancel=e=>{
+  send(0xa2,false);send(0xa3,false);
+  if(drag&&!locked()&&drag.moved<4&&e.type=='pointerup'){send(0xa3,true);setTimeout(()=>send(0xa3,false),120)}
+  drag=null;
+};
+document.querySelectorAll('#fppad button').forEach(b=>{const c=KEYS[b.dataset.k];b.style.touchAction='none';b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);send(c,true)};b.onpointerup=b.onpointercancel=()=>send(c,false)});
+function stop3(){
+  run++;loading=false;if(fps){stopSong();if(fps.audio){fps.audio.close();fps.audio=null}}drag=null;$('end').hidden=true;if(locked())document.exitPointerLock();if(!fps)return;if(fps.mod)fps.mod.quit=true;fps=null;held.clear();
+  $('fpbox').hidden=true;$('mapbox').hidden=$('maphint').hidden=false;$('play3').textContent='▶ Jugar con el motor de Doom';
+}
+function showEnd(text,dead){const t=$('endtext');t.textContent=text;t.className=dead?'dead':'';$('retry').hidden=!dead;$('end').hidden=false;$('end').scrollIntoView({block:'nearest'})}
+$('retry').onclick=()=>{const c=fps&&fps.camp,from=c&&fps.at;stop();c?launch(from):launch()};
+$('back').onclick=()=>{const dead=$('endtext').className=='dead',camp=fps&&fps.camp;stop();refresh();
+  if(camp){$('msg').textContent='';return}
+  $('msg').textContent=dead?'':st.done[st.m]?'¡Reto superado!':'¡Nivel superado! Revisa los objetivos pendientes.';celebrate()};
+$('play3').onclick=()=>{if(fps){stop();$('msg').textContent='';return draw()}launch()};
+$('cplay').onclick=()=>{if(fps){stop();draw()}launch(0)};
+/* sin argumento juega el nivel a la vista; con un número, la campaña desde ese puesto */
+async function launch(from){
+  const camp=from===undefined?null:st.camp||[];
+  stop();draw();
+  if(camp&&!camp.length){$('msg').textContent='La campaña está vacía: añade algún nivel.';return}
+  if(!camp&&!info.base){$('msg').textContent='Coloca primero un Inicio y una Salida.';return}
+  if(!wad){$('msg').textContent='Para jugar en primera persona, carga antes un WAD arriba. Sin WAD puedes usar «Probar en 2D».';$('wad').focus();return}
+  if(typeof createDoom!='function'){$('msg').textContent='No se ha podido cargar el motor.';return}
+  const doom2=wad.map01,mapName=n=>doom2?'MAP0'+(n+1):'E1M'+(n+1);
+  /* imagen de cada casilla y la lista de las que hay que preparar */
+  const levels=(camp||[{grid:grid.join(''),vars}]).map(l=>{const g=[...l.grid];return{g,names:g.map((c,i)=>nameAt(c,l.vars[i]))}});
+  const pick={'.':wad.pick['.'],C:wad.pick.C,'#':fallback('#')},uses=new Map();
+  for(const {g,names} of levels)g.forEach((c,i)=>{if(names[i])uses.set(c+'|'+names[i],{c,name:names[i]})});
+  for(const c of ['.','C','#'])uses.set(c+'|'+pick[c],{c,name:pick[c]});
+  const first=(list,prefs)=>prefs.find(n=>list.includes(n))||list[0];
+  pick.frames={D:first(wad.names.tex,['DOORBLU','DOORBLU2']),R:first(wad.names.tex,['DOORRED','DOORRED2']),Y:first(wad.names.tex,['DOORYEL','DOORYEL2'])};
+  const me={camp,at:from||0};fps=me;const id=++run;if(!camp)startSong();
+  const play=n=>{me.at=n;if(camp[n].song)startSong(camp[n].song);else stopSong()};
+  /* se crea dentro del clic para que el navegador permita el sonido */
+  me.audio=$('fx').checked?Sounds():null;
+  $('fpbox').hidden=false;$('mapbox').hidden=$('maphint').hidden=true;$('cursor').style.display='none';$('play3').textContent='■ Volver a editar';$('msg').textContent='Cargando el motor…';
+  try{
+    const grafted=applySkin(wad,skin,[...uses.values()]),use=(c,n)=>grafted.map[c+'|'+n]||n;
+    pick.size=grafted.size;
+    for(const c of ['.','C','#'])pick[c]=use(c,pick[c]);
+    const level=merge(levels.map(({g,names},n)=>buildWad(g,pick,mapName(n),i=>use(g[i],names[i])))),log=[];
+    const mod=await createDoom({print:t=>log.push(t),printErr:t=>log.push(t),
+      sfx:(...a)=>{if(id===run&&me.audio)me.audio.sfx(...a)},
+      sfxParams:(...a)=>me.audio&&me.audio.sfxParams(...a),
+      sfxStop:ch=>me.audio&&me.audio.sfxStop(ch),
+      frame(ptr,w,h){
+        if(id!==run)return;const heap=mod.HEAPU8,d=image.data;
+        for(let i=0;i<w*h*4;i+=4){d[i]=heap[ptr+i+2];d[i+1]=heap[ptr+i+1];d[i+2]=heap[ptr+i];d[i+3]=255}
+        fx.putImageData(image,0,0);
+        if(!me.shown){me.shown=true;if(!camp)$('msg').textContent='Clic en la imagen para apuntar con el ratón (Esc lo suelta). WASD mover · espacio o botón derecho: abrir · clic o F: disparar.'}
+      },
+      level(n){if(id!==run||!camp)return;play(n-1);
+        $('msg').textContent=`Nivel ${n} de ${camp.length}: ${camp[n-1].name}. WASD mover · espacio: abrir · clic o F: disparar.`},
+      won(n){if(id!==run)return;
+        if(camp&&n<camp.length){[...held].forEach(c=>send(c,false));
+          $('msg').textContent=`¡${camp[n-1].name} superado! Pulsa espacio para pasar al siguiente nivel.`;return}
+        /* el motor sigue dibujando el resumen; se vuelve cuando el jugador quiera */
+        [...held].forEach(c=>send(c,false));me.over=true;if(locked())document.exitPointerLock();
+        if(camp){showEnd('¡Campaña completada!',false);$('msg').textContent='¡Has terminado la campaña!';return}
+        beaten=true;refresh();showEnd('¡Nivel superado!',false);$('msg').textContent='¡Nivel superado! Mira tu resumen y pulsa «Volver al editor».'},
+      died(){if(id!==run)return;[...held].forEach(c=>send(c,false));me.over=true;if(locked())document.exitPointerLock();
+        me.dead=true;showEnd('',true);$('msg').textContent='Has caído. ¿Fue justo? Piensa qué avisó al jugador del peligro.'},
+      answer(yes){if(id===run)setTimeout(()=>$(yes?'retry':'back').click(),50)},
+      onExit(){fail()},onAbort(){fail()}});
+    function fail(){if(id!==run)return;const why=log.slice(-3).join(' ');stop();draw();$('msg').textContent='El motor se ha detenido: '+why}
+    if(id!==run)return;
+    const iwad='/'+(doom2?'doom2.wad':'doom.wad');
+    mod.FS.writeFile(iwad,grafted.iwad);
+    const extra=wad.files.slice(1).map((f,i)=>{mod.FS.writeFile('/p'+i+'.wad',f);return'/p'+i+'.wad'});
+    mod.FS.writeFile('/nivel.wad',level);
+    me.mod=mod;fv.focus({preventScroll:true});$('fpbox').scrollIntoView({block:'nearest'});
+    const args=['-iwad',iwad,'-file',...extra,'/nivel.wad','-warp',...(doom2?[String(me.at+1)]:['1',String(me.at+1)]),'-skill','3',...(me.audio?[]:['-nosfx']),'-nomusic'].join(' ');
+    mod.ccall('web_start','number',['string'],[args],{async:true}).catch(fail);
+  }catch(e){if(id===run){stop();draw();$('msg').textContent='No se pudo arrancar el motor: '+e.message}}
+};
+/* ---------- Campaña: copias de niveles que se juegan seguidos ---------- */
+/* junta en un solo WAD los mapas generados uno a uno */
+function merge(wads){
+  const lumps=wads.flatMap(w=>{const v=new DataView(w.buffer,w.byteOffset),n=v.getInt32(4,true),dir=v.getInt32(8,true);
+    return Array.from({length:n},(_,i)=>{const o=dir+i*16,p=v.getInt32(o,true);return{name:w.subarray(o+8,o+16),data:w.subarray(p,p+v.getInt32(o+4,true))}})});
+  const size=lumps.reduce((n,l)=>n+l.data.length,0),out=new Uint8Array(12+size+lumps.length*16),v=new DataView(out.buffer);
+  out.set([80,87,65,68]);v.setInt32(4,lumps.length,true);v.setInt32(8,12+size,true);
+  let pos=12;lumps.forEach((l,i)=>{const o=12+size+i*16;out.set(l.data,pos);v.setInt32(o,pos,true);v.setInt32(o+4,l.data.length,true);out.set(l.name,o+8);pos+=l.data.length});
+  return out;
+}
+const current=()=>({grid:grid.join(''),vars:{...vars},song:$('song').value});
+function changed(){save();campaign()}
+function campaign(){
+  const list=st.camp=st.camp||[];
+  $('camp').replaceChildren(...list.map((l,n)=>{
+    const li=document.createElement('li'),name=document.createElement('input'),row=document.createElement('div'),[w,h]=SIZES[l.grid.length];
+    name.value=l.name;name.maxLength=40;name.setAttribute('aria-label','Nombre del nivel '+(n+1));name.onchange=()=>{l.name=name.value.trim()||'Nivel '+(n+1);changed()};
+    row.className='row';
+    const button=(text,label,fn,off)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.title=label;b.setAttribute('aria-label',label+': '+l.name);b.disabled=!!off;b.onclick=fn;row.appendChild(b)};
+    const move=d=>{list.splice(n+d,0,...list.splice(n,1));changed()};
+    button('↑','Subir',()=>move(-1),!n);button('↓','Bajar',()=>move(1),n==list.length-1);
+    button('Editar','Abrir en el modo Libre',()=>{if(game||fps)stop();select(MISSIONS.length-1);hist.push(snap());edit([...l.grid],{...l.vars});$('msg').textContent=`«${l.name}» abierto en Libre. Pulsa «Guardar cambios» al terminar.`});
+    button('Guardar cambios','Sustituir por el nivel a la vista',()=>{if(!info.solvable){$('msg').textContent='Ese nivel aún no se puede completar.';return}Object.assign(l,current());changed();$('msg').textContent=`«${l.name}» actualizado.`});
+    button('Quitar','Quitar de la campaña',()=>{list.splice(n,1);changed()});
+    const size=document.createElement('span');size.className='hint';size.textContent=`${w} × ${h}`;row.appendChild(size);
+    li.append(name,row);return li}));
+  $('cadd').disabled=list.length>=8;$('cplay').disabled=$('cexp').disabled=$('sharec').disabled=!list.length;
+  prepare('camp',list.length?JSON.stringify({campaign:list}):'');
+}
+$('cadd').onclick=()=>{
+  if(!info.solvable){$('msg').textContent='Solo se puede añadir un nivel que se pueda completar.';return}
+  const m=MISSIONS[st.m];st.camp.push({name:st.m<MISSIONS.length-1?m.n:'Nivel '+(st.camp.length+1),...current()});changed();$('msg').textContent='Nivel añadido a la campaña.'};
+$('cexp').onclick=()=>{$('code').closest('details').open=true;$('code').value=JSON.stringify({campaign:st.camp});$('code').select();navigator.clipboard?.writeText($('code').value).then(()=>$('msg').textContent='Campaña copiada.',()=>$('msg').textContent='Copia el código del cuadro.')};
+let replacing=null;
+function loadCampaign(text){
+  let list;try{list=JSON.parse(text).campaign}catch(e){}
+  const ok=l=>l&&typeof l.grid=='string'&&SIZES[l.grid.length]&&/^[.#PEXkDm^htdIGrRyYwx]+$/.test(l.grid)&&l.grid.includes('P')&&/[EX]/.test(l.grid);
+  if(!Array.isArray(list)||!list.length||list.length>8||!list.every(ok)){$('msg').textContent='Ese código de campaña no es válido.';return}
+  /* segundo clic para no perder la campaña actual sin querer */
+  if(st.camp.length&&replacing!==text){replacing=text;$('msg').textContent='Ya tienes una campaña. Pulsa «Cargar lo pegado» otra vez para sustituirla.';return}
+  replacing=null;
+  st.camp=list.map((l,n)=>({name:String(l.name||'Nivel '+(n+1)).slice(0,40),grid:l.grid,song:typeof l.song=='string'?l.song:'',
+    vars:Object.fromEntries(Object.entries(l.vars||{}).filter(([k,v])=>k<l.grid.length&&typeof v=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(v)))}));
+  changed();$('msg').textContent='Campaña cargada.';
+}
+window.claude?.hot?.snapshot(()=>({st}));
+const boot=d=>{start(d);arrive()};
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+</script>
+</body>
+</html>
