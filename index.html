@@ -5,6 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Taller de Mazmorras</title>
 <meta name="claude:search" content="Juego en español para aprender diseño de niveles. Se dibuja una mazmorra en una cuadrícula, se prueba en 2D o en primera persona y se superan misiones. Permite usar texturas y sprites de un archivo WAD propio, al estilo Doom, y enviar un nivel o una campaña con un enlace. Aspecto de barra de estado de juego clásico.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="favicon-180.png">
+<link rel="artifact-thumbnail" href="miniatura.png">
+<meta name="description" content="Dibuja un nivel, juégalo y aprende por qué funciona. Editor y retos de diseño de niveles, jugables con el motor de Doom.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:url" content="https://lvdlm.github.io/Tallermazmorras/">
+<meta property="og:title" content="Taller de Mazmorras">
+<meta property="og:description" content="Dibuja un nivel, juégalo y aprende por qué funciona. Editor y retos de diseño de niveles, jugables con el motor de Doom.">
+<meta property="og:image" content="https://lvdlm.github.io/Tallermazmorras/miniatura.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Plano de una mazmorra junto al título Taller de Mazmorras">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 @font-face{font-family:'Jersey 15';src:url(jersey-15-latin-400-normal.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Barlow;src:url(barlow-latin-400-normal.woff2) format('woff2');font-display:swap}
@@ -105,7 +120,7 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
 <div id="missions" aria-label="Retos"></div>
 <div class="panel" id="res" style="margin-bottom:10px">
   <div><label for="wad"><b>Recursos del juego (WAD)</b></label><input type="file" id="wad" accept=".wad" multiple>
-    <div id="wadinfo" class="hint">Carga un WAD de Doom, Doom II o Freedoom. Para un PWAD, selecciona a la vez el juego base. No se sube a ningún sitio.</div></div>
+    <div id="wadinfo" class="hint">Carga un WAD de Doom, Doom II o Freedoom. <a href="https://freedoom.github.io/download.html" target="_blank" rel="noopener">Descarga Freedoom gratis</a> si no tienes ninguno. Para un PWAD, selecciona a la vez el juego base. No se sube a ningún sitio.</div></div>
   <div><label for="art"><b>Imágenes de otro juego (opcional)</b></label><input type="file" id="art" accept=".wad">
     <div id="artinfo" class="hint">Por ejemplo, Heretic. Sus imágenes salen marcadas con ★ en los menús. Las reglas siguen siendo las de Doom.</div></div>
 </div>
@@ -756,7 +771,7 @@ $('wad').onchange=async e=>{
     if(!next.doom)throw Error('Este WAD no es de Doom. Carga aquí Doom o Freedoom y añade el otro en «Imágenes de otro juego».');
     wad=next;sub.exit='X';refresh();
     $('wadinfo').textContent=`Cargado: ${files.map(f=>f.name).join(', ')} · ${wad.names.tex.length} texturas, ${wad.names.flat.length} suelos, ${wad.names.spr.length} sprites.`;
-  }catch(err){wad=null;closeMenu();refresh();$('wadinfo').textContent='No se pudo cargar: '+err.message}
+  }catch(err){wad=null;closeMenu();refresh();$('wadinfo').textContent='No se pudo cargar: '+err.message+' ';$('wadinfo').insertAdjacentHTML('beforeend','<a href="https://freedoom.github.io/download.html" target="_blank" rel="noopener">Descargar Freedoom</a>')}
 };
 $('art').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
@@ -837,7 +852,7 @@ async function launch(from){
   stop();draw();
   if(camp&&!camp.length){$('msg').textContent='La campaña está vacía: añade algún nivel.';return}
   if(!camp&&!info.base){$('msg').textContent='Coloca primero un Inicio y una Salida.';return}
-  if(!wad){$('msg').textContent='Para jugar en primera persona, carga antes un WAD arriba. Sin WAD puedes usar «Probar en 2D».';$('wad').focus();return}
+  if(!wad){$('msg').innerHTML='Para jugar en primera persona, carga antes un WAD arriba. <a href="https://freedoom.github.io/download.html" target="_blank" rel="noopener">Freedoom es gratuito</a>. Sin WAD puedes usar «Probar en 2D».';$('wad').focus();return}
   if(typeof createDoom!='function'){$('msg').textContent='No se ha podido cargar el motor.';return}
   const doom2=wad.map01,mapName=n=>doom2?'MAP0'+(n+1):'E1M'+(n+1);
   /* imagen de cada casilla y la lista de las que hay que preparar */

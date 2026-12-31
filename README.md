@@ -6,7 +6,7 @@ Taller para aprender diseño de niveles: dibuja una mazmorra en una cuadrícula,
 
 ## Qué necesitas
 
-Para jugar en primera persona, un WAD de Doom, Doom II o [Freedoom](https://freedoom.github.io/). No se incluye ninguno y el que cargues no sale de tu navegador. Sin WAD puedes probar los niveles en 2D.
+Para jugar en primera persona, un WAD de Doom, Doom II o [Freedoom](https://freedoom.github.io/download.html). No se incluye ninguno y el que cargues no sale de tu navegador. Sin WAD puedes probar los niveles en 2D.
 
 ## Archivos
 
