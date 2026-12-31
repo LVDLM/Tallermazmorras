@@ -197,7 +197,7 @@ function start(d){
       const now=[0,4,5,6,8,9,11,16],n={v:3,m:now[old.m]||0,maps:st.maps,done:[],won:[],vars:[],songs:[]};
       now.forEach((to,i)=>{if(old.maps[i])n.maps[to]=old.maps[i];n.done[to]=old.done[i];n.won[to]=!!(old.won?old.won[i]:old.done[i]);n.vars[to]=(old.vars||[])[i];n.songs[to]=(old.songs||[])[i]});
       st=n}else st=s}}catch(e){}
-  st.camp=st.camp||[];st.vars=st.vars||[];st.won=MISSIONS.map((m,i)=>!!(st.won?st.won[i]:st.done[i]));grid=[...st.maps[st.m]];vars={...st.vars[st.m]};campaign();refresh();
+  st.camp=st.camp||[];st.vars=st.vars||[];st.won=MISSIONS.map((m,i)=>!!(st.won?st.won[i]:st.done[i]));st.free=st.free||[{name:'Mi nivel'}];st.slot=st.free[st.slot]?st.slot:0;grid=[...st.maps[st.m]];vars={...st.vars[st.m]};campaign();refresh();
 }
 function save(){st.maps[st.m]=grid.join('');(st.vars=st.vars||[])[st.m]=vars;try{localStorage.setItem('taller',JSON.stringify(st))}catch(e){}}
 const nb=i=>[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>{const x=i%W+dx,y=(i/W|0)+dy;return x<0||y<0||x>=W||y>=H?-1:y*W+x}).filter(j=>j>=0);
@@ -274,6 +274,37 @@ function icon(c){
   const k=document.createElement('canvas');k.width=k.height=S;k.style.cssText='width:26px;height:26px;margin:0 6px 0 0;vertical-align:middle;cursor:pointer;display:inline-block';
   const main=x;x=k.getContext('2d');sprite(c,0);x=main;return k;
 }
+/* ---------- Libre: varios niveles propios. El abierto vive en maps[L]; los demás esperan en st.free ---------- */
+const L=MISSIONS.length-1;
+const size=g=>SIZES[g.length].join(' × ');
+function stash(){Object.assign(st.free[st.slot],{grid:st.maps[L],vars:{...st.vars[L]},song:(st.songs||[])[L]||'',done:!!st.done[L]})}
+function show(k){
+  st.slot=k;const f=st.free[k];st.maps[L]=f.grid;st.vars[L]={...f.vars};(st.songs=st.songs||[])[L]=f.song||'';st.done[L]=!!f.done;
+  st.m=L;grid=[...f.grid];vars={...f.vars};hist=[];beaten=false;path=false;$('heat').setAttribute('aria-pressed',false);$('msg').textContent='';save();refresh();
+}
+function openSlot(k){stop();save();stash();show(k)}
+/* abre un nivel llegado de fuera sin pisar ninguno; si ya estaba guardado, va a ese */
+function addSlot(base,l,fresh){
+  stop();save();stash();
+  const same=f=>f.grid==l.grid&&JSON.stringify(f.vars||{})==JSON.stringify(l.vars);
+  let k=fresh?-1:st.free.findIndex(same);
+  if(k<0){
+    if(st.free.length>=20){$('msg').textContent='Ya tienes 20 niveles en Libre. Borra alguno y vuelve a intentarlo.';return false}
+    let name=base,n=1;while(st.free.some(f=>f.name==name))name=base+' '+ ++n;
+    k=st.free.push({name,grid:l.grid,vars:{...l.vars},song:'',done:false})-1;
+  }
+  show(k);return true;
+}
+let dropping=-1;
+function slots(row,button){
+  st.free.forEach((f,k)=>{const on=k==st.slot,b=button(row,'<span></span><small></small>',on,()=>{dropping=-1;if(!on)openSlot(k)},'s'+k);
+    b.firstChild.textContent=f.name;b.lastChild.textContent=size(on?st.maps[L]:f.grid)});
+  button(row,'<span>+ Nivel nuevo</span>',false,()=>{dropping=-1;addSlot('Nivel',{grid:blank().join(''),vars:{}},true)},'new');
+  if(st.free.length>1)button(row,'<span></span>',false,()=>{
+    if(dropping!=st.slot){dropping=st.slot;road();return}
+    dropping=-1;stop();st.free.splice(st.slot,1);show(Math.max(0,st.slot-1));
+  },'del').firstChild.textContent=dropping==st.slot?'Pulsa otra vez para borrarlo':`Borrar «${st.free[st.slot].name}»`;
+}
 /* ---------- Retos: progreso y felicitación ---------- */
 let pending=null;
 const title=i=>i<MISSIONS.length-1?`${i+1}. ${MISSIONS[i].n}`:MISSIONS[i].n;
@@ -293,6 +324,7 @@ function road(){
     if(m.b!=here||i==total)return;
     button(row,`<span>${title(i)}</span><small>${st.won[i]?'★ Superado':i==st.m?'En curso':'Pendiente'}</small>`,i==st.m,()=>select(i),i).className=st.won[i]?'won':'';
   });
+  if(here==MISSIONS[L].b)slots(row,button);
   box.replaceChildren(tabs,row);
   const act=tabs.querySelector('[aria-pressed=true]');if(act&&tabs.scrollWidth>tabs.clientWidth)tabs.scrollLeft=act.offsetLeft-tabs.offsetLeft-20;
   if(had!==undefined)box.querySelector(`[data-m="${had}"]`)?.focus();
@@ -469,7 +501,9 @@ function load(text){
 const linkPart=t=>(/(?:^|#)([pz]1[0-9A-Za-z]+)\s*$/.exec(t.trim())||[])[1];
 $('imp').onclick=async()=>{const t=$('code').value,part=linkPart(t);
   if(!part)return load(t);
-  try{load(await unpack(part))}catch(e){$('msg').textContent='Ese enlace está incompleto o dañado.'}};
+  try{const text=await unpack(part),l=text[0]!='{'&&parseLevel(text);
+    if(!l)return load(text);
+    if(addSlot('Recibido',l))$('msg').textContent='Nivel abierto aparte. Los tuyos no han cambiado.'}catch(e){$('msg').textContent='Ese enlace está incompleto o dañado.'}};
 /* al llegar con un enlace se pregunta antes de tocar nada */
 let incoming=null;
 async function arrive(){
@@ -479,14 +513,14 @@ async function arrive(){
   let camp=null;if(text&&text[0]=='{')try{camp=JSON.parse(text).campaign}catch(e){}
   const level=text&&!camp&&parseLevel(text);
   box.hidden=false;open.hidden=false;
-  if(level){const [w,h]=SIZES[level.grid.length];$('intext').textContent=`Te han compartido un nivel de ${w} × ${h}. Se abrirá en Libre y sustituirá lo que tengas allí.`;open.textContent='Abrir el nivel'}
+  if(level){const [w,h]=SIZES[level.grid.length];$('intext').textContent=`Te han compartido un nivel de ${w} × ${h}. Se guardará como un nivel aparte en Libre; los tuyos no cambian.`;open.textContent='Abrir el nivel'}
   else if(Array.isArray(camp)){const mine=st.camp.length;$('intext').textContent=`Te han compartido una campaña de ${camp.length} ${camp.length==1?'nivel':'niveles'}.`+(mine?' Sustituirá la campaña que ya tienes.':'');open.textContent=mine?'Sustituir mi campaña':'Añadir la campaña'}
   else{$('intext').textContent='El enlace está incompleto o dañado. Pide que te lo vuelvan a enviar.';open.hidden=true}
   incoming=level?{level}:{camp:text};
 }
 $('inopen').onclick=()=>{
   if(game||fps)stop();$('incoming').hidden=true;
-  if(incoming.level){const l=incoming.level;select(MISSIONS.length-1);hist.push(snap());edit([...l.grid],l.vars);$('msg').textContent='Nivel abierto. Pulsa «Probar en 2D» o carga un WAD para jugarlo.'}
+  if(incoming.level){if(!addSlot('Recibido',incoming.level)){$('incoming').hidden=false;return}$('msg').textContent='Nivel abierto. Pulsa «Probar en 2D» o carga un WAD para jugarlo.'}
   else{replacing=incoming.camp;loadCampaign(incoming.camp);$('camp').scrollIntoView({block:'center'})}
 };
 $('inskip').onclick=()=>$('incoming').hidden=true;
@@ -878,7 +912,7 @@ function campaign(){
     const button=(text,label,fn,off)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.title=label;b.setAttribute('aria-label',label+': '+l.name);b.disabled=!!off;b.onclick=fn;row.appendChild(b)};
     const move=d=>{list.splice(n+d,0,...list.splice(n,1));changed()};
     button('↑','Subir',()=>move(-1),!n);button('↓','Bajar',()=>move(1),n==list.length-1);
-    button('Editar','Abrir en el modo Libre',()=>{if(game||fps)stop();select(MISSIONS.length-1);hist.push(snap());edit([...l.grid],{...l.vars});$('msg').textContent=`«${l.name}» abierto en Libre. Pulsa «Guardar cambios» al terminar.`});
+    button('Editar','Abrir en el modo Libre',()=>{if(game||fps)stop();if(addSlot(l.name,l))$('msg').textContent=`«${l.name}» abierto en Libre. Pulsa «Guardar cambios» al terminar.`});
     button('Guardar cambios','Sustituir por el nivel a la vista',()=>{if(!info.solvable){$('msg').textContent='Ese nivel aún no se puede completar.';return}Object.assign(l,current());changed();$('msg').textContent=`«${l.name}» actualizado.`});
     button('Quitar','Quitar de la campaña',()=>{list.splice(n,1);changed()});
     const size=document.createElement('span');size.className='hint';size.textContent=`${w} × ${h}`;row.appendChild(size);
