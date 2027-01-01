@@ -162,6 +162,7 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
 </div>
 <div>
   <div class="panel challenge"><h2><span id="mt"></span></h2><p id="ml"></p>
+    <p id="namebox" hidden><label for="lname">Nombre del nivel</label><input type="text" id="lname" maxlength="32"></p>
     <div class="bar"><i id="gbar"></i></div><ul id="goals"></ul>
     <details id="tipsbox"><summary>Pistas</summary><ul id="tips"></ul></details>
     <p id="mq" class="think"></p>
@@ -177,6 +178,7 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
   </div>
   <div class="panel"><h2>Campaña</h2>
     <p class="hint">Encadena hasta 8 niveles. Al salir de uno se carga el siguiente y conservas vida y armas.</p>
+    <label for="campname">Nombre de la campaña</label><input type="text" id="campname" maxlength="32" placeholder="Sin nombre">
     <ol id="camp"></ol>
     <div class="row"><button id="cadd">Añadir el nivel actual</button><button class="main" id="cplay">▶ Jugar campaña</button><button id="cexp">Copiar código</button></div>
   </div>
@@ -300,17 +302,21 @@ function show(k){
 function openSlot(k){stop();save();stash();show(k)}
 /* abre un nivel llegado de fuera sin pisar ninguno; si ya estaba guardado, va a ese */
 function addSlot(base,l,fresh){
+  base=l.name||base;
   stop();save();stash();
   const same=f=>f.grid==l.grid&&JSON.stringify(f.vars||{})==JSON.stringify(l.vars);
   let k=fresh?-1:st.free.findIndex(same);
   if(k<0){
     if(st.free.length>=20){$('msg').textContent='Ya tienes 20 niveles en Libre. Borra alguno y vuelve a intentarlo.';return false}
     let name=base,n=1;while(st.free.some(f=>f.name==name))name=base+' '+ ++n;
-    k=st.free.push({name,grid:l.grid,vars:{...l.vars},song:'',done:false})-1;
+    k=st.free.push({name,named:!!l.name,grid:l.grid,vars:{...l.vars},song:'',done:false})-1;
   }
   show(k);return true;
 }
 let dropping=-1;
+$('lname').onchange=()=>{const f=st.free[st.slot],n=$('lname').value.trim();if(n){f.name=n.slice(0,32);f.named=true}$('lname').value=f.name;save();refresh()};
+$('campname').onchange=()=>{st.campName=$('campname').value.trim().slice(0,32);changed()};
+const levelName=()=>st.m==L?st.free[st.slot].name:MISSIONS[st.m].n;
 function slots(row,button){
   st.free.forEach((f,k)=>{const on=k==st.slot,b=button(row,'<span></span><small></small>',on,()=>{dropping=-1;if(!on)openSlot(k)},'s'+k);
     b.firstChild.textContent=f.name;b.lastChild.textContent=size(on?st.maps[L]:f.grid)});
@@ -384,7 +390,7 @@ function refresh(){
   songList();info=analyze();const m=MISSIONS[st.m];prepare('level',info.base?levelCode():'');if(!info.base)$('link').value='';
   road();
   pickers();
-  $('mt').textContent=title(st.m);$('ml').textContent=m.l;$('mq').textContent='Reflexiona: '+m.q;
+  $('mt').textContent=title(st.m);$('namebox').hidden=st.m!=L;if(st.m==L&&document.activeElement!=$('lname'))$('lname').value=st.free[st.slot].name;$('ml').textContent=m.l;$('mq').textContent='Reflexiona: '+m.q;
   const goals=[...m.g,['Lo has superado jugando',()=>beaten||st.done[st.m]]];
   $('goals').innerHTML=goals.map(([t,f])=>`<li class="${f(info)?'ok':''}">${f(info)?'✔':'○'} ${t}</li>`).join('');
   $('gbar').style.width=100*goals.filter(g=>g[1](info)).length/goals.length+'%';
@@ -463,7 +469,8 @@ const DIR={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0
 addEventListener('keydown',e=>{const v=DIR[e.key];if(game&&v){e.preventDefault();step(...v)}});
 document.querySelectorAll('#pad button').forEach(b=>b.onclick=()=>step(...b.dataset.d.split(',').map(Number)));
 $('exp').onclick=()=>{$('code').value=levelCode();$('code').select();copy($('code').value,'Código copiado.')};
-const levelCode=()=>grid.join('')+(Object.keys(vars).length?'|'+JSON.stringify(vars):'');
+const levelCode=()=>{const extra={...vars};if(st.m==L&&st.free[st.slot].named)extra.name=st.free[st.slot].name;
+  return grid.join('')+(Object.keys(extra).length?'|'+JSON.stringify(extra):'')};
 function copy(text,done){const no=()=>$('msg').textContent='No se ha podido copiar solo: selecciona el texto del cuadro y cópialo.';
   if(!navigator.clipboard)return no();navigator.clipboard.writeText(text).then(()=>$('msg').textContent=done,no)}
 /* El nivel o la campaña viajan dentro del propio enlace, comprimidos y escritos solo con letras y números */
@@ -502,15 +509,16 @@ $('share').onclick=()=>{if(!info.base){$('msg').textContent='Coloca un Inicio y 
   share('level',info.solvable?'Enlace del nivel copiado.':'Enlace copiado. Aviso: este nivel todavía no se puede completar.')};
 $('sharec').onclick=()=>share('camp','Enlace de la campaña copiado.');
 function parseLevel(text){
-  const [v,...rest]=text.trim().split('|'),n=c=>v.split(c).length-1,images={};
+  const [v,...rest]=text.trim().split('|'),n=c=>v.split(c).length-1,images={};let name='';
+  try{const x=JSON.parse(rest.join('|')).name;if(typeof x=='string')name=x.trim().slice(0,32)}catch(e){}
   try{for(const [k,m] of Object.entries(JSON.parse(rest.join('|')||'{}')))if(k<v.length&&typeof m=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(m))images[k]=m}catch(e){}
   if(!SIZES[v.length]||!/^[.#PEXkDm^htdIGrRyYwx]+$/.test(v)||n('P')>1||n('E')+n('X')>1)return null;
-  return{grid:v,vars:images};
+  return{grid:v,vars:images,name};
 }
 function load(text){
   if(text.trim()[0]=='{')return loadCampaign(text);
   const l=parseLevel(text);if(!l){$('msg').textContent='Ese código no es válido.';return}
-  stop();hist.push(snap());edit([...l.grid],l.vars);$('msg').textContent='Nivel cargado. «Deshacer» recupera el anterior.';
+  stop();hist.push(snap());if(st.m==L&&l.name)Object.assign(st.free[st.slot],{name:l.name,named:true});edit([...l.grid],l.vars);$('msg').textContent='Nivel cargado. «Deshacer» recupera el anterior.';
 }
 /* de un enlace pegado o de la dirección, la parte que va tras la almohadilla */
 const linkPart=t=>(/(?:^|#)([pz]1[0-9A-Za-z]+)\s*$/.exec(t.trim())||[])[1];
@@ -525,11 +533,11 @@ async function arrive(){
   const part=linkPart(location.hash);if(!part)return;
   const box=$('incoming'),open=$('inopen');let text;
   try{text=await unpack(part)}catch(e){text=null}
-  let camp=null;if(text&&text[0]=='{')try{camp=JSON.parse(text).campaign}catch(e){}
+  let camp=null,title='';if(text&&text[0]=='{')try{const d=JSON.parse(text);camp=d.campaign;title=String(d.name||'').slice(0,32)}catch(e){}
   const level=text&&!camp&&parseLevel(text);
   box.hidden=false;open.hidden=false;
-  if(level){const [w,h]=SIZES[level.grid.length];$('intext').textContent=`Te han compartido un nivel de ${w} × ${h}. Se guardará como un nivel aparte en Libre; los tuyos no cambian.`;open.textContent='Abrir el nivel'}
-  else if(Array.isArray(camp)){const mine=st.camp.length;$('intext').textContent=`Te han compartido una campaña de ${camp.length} ${camp.length==1?'nivel':'niveles'}.`+(mine?' Sustituirá la campaña que ya tienes.':'');open.textContent=mine?'Sustituir mi campaña':'Añadir la campaña'}
+  if(level){const [w,h]=SIZES[level.grid.length];$('intext').textContent=`Te han compartido ${level.name?'el nivel «'+level.name+'»,':'un nivel'} de ${w} × ${h}. Se guardará como un nivel aparte en Libre; los tuyos no cambian.`;open.textContent='Abrir el nivel'}
+  else if(Array.isArray(camp)){const mine=st.camp.length;$('intext').textContent=`Te han compartido ${title?'la campaña «'+title+'»,':'una campaña'} de ${camp.length} ${camp.length==1?'nivel':'niveles'}.`+(mine?' Sustituirá la campaña que ya tienes.':'');open.textContent=mine?'Sustituir mi campaña':'Añadir la campaña'}
   else{$('intext').textContent='El enlace está incompleto o dañado. Pide que te lo vuelvan a enviar.';open.hidden=true}
   incoming=level?{level}:{camp:text};
 }
@@ -871,7 +879,9 @@ async function launch(from){
     const grafted=applySkin(wad,skin,[...uses.values()]),use=(c,n)=>grafted.map[c+'|'+n]||n;
     pick.size=grafted.size;
     for(const c of ['.','C','#'])pick[c]=use(c,pick[c]);
-    const level=merge(levels.map(({g,names},n)=>buildWad(g,pick,mapName(n),i=>use(g[i],names[i])))),log=[];
+    const heading=await titles(camp?camp.map(l=>l.name):[levelName()],doom2);
+    if(id!==run)return;
+    const level=merge([...levels.map(({g,names},n)=>buildWad(g,pick,mapName(n),i=>use(g[i],names[i]))),heading]),log=[];
     const mod=await createDoom({print:t=>log.push(t),printErr:t=>log.push(t),
       sfx:(...a)=>{if(id===run&&me.audio)me.audio.sfx(...a)},
       sfxParams:(...a)=>me.audio&&me.audio.sfxParams(...a),
@@ -889,7 +899,7 @@ async function launch(from){
           $('msg').textContent=`¡${camp[n-1].name} superado! Pulsa espacio para pasar al siguiente nivel.`;return}
         /* el motor sigue dibujando el resumen; se vuelve cuando el jugador quiera */
         [...held].forEach(c=>send(c,false));me.over=true;if(locked())document.exitPointerLock();
-        if(camp){showEnd('¡Campaña completada!',false);$('msg').textContent='¡Has terminado la campaña!';return}
+        if(camp){showEnd(st.campName?`¡«${st.campName}» completada!`:'¡Campaña completada!',false);$('msg').textContent='¡Has terminado la campaña!';return}
         beaten=true;refresh();showEnd('¡Nivel superado!',false);$('msg').textContent='¡Nivel superado! Mira tu resumen y pulsa «Volver al editor».'},
       died(){if(id!==run)return;[...held].forEach(c=>send(c,false));me.over=true;if(locked())document.exitPointerLock();
         me.dead=true;showEnd('',true);$('msg').textContent='Has caído. ¿Fue justo? Piensa qué avisó al jugador del peligro.'},
@@ -907,6 +917,32 @@ async function launch(from){
   }catch(e){if(id===run){stop();draw();$('msg').textContent='No se pudo arrancar el motor: '+e.message}}
 };
 /* ---------- Campaña: copias de niveles que se juegan seguidos ---------- */
+/* El título que el motor pone en el resumen es una imagen del WAD: se dibuja otra con el nombre del nivel */
+async function titles(names,doom2){
+  await document.fonts.load('32px "Jersey 15"');
+  const pal=wad.lumps.findLast(l=>l.name=='PLAYPAL').data,near=new Map();
+  const index=(r,g,b)=>{const key=r<<16|g<<8|b;if(!near.has(key)){let best=0,d=1e9;for(let i=0;i<256;i++){const e=(pal[i*3]-r)**2+(pal[i*3+1]-g)**2+(pal[i*3+2]-b)**2;if(e<d){d=e;best=i}}near.set(key,best)}return near.get(key)};
+  const lumps=names.map((text,n)=>{
+    const c=document.createElement('canvas'),g=c.getContext('2d');let size=20;
+    do{g.font=`${size}px "Jersey 15", sans-serif`}while(g.measureText(text).width>300&&--size>10);
+    const w=Math.min(310,Math.ceil(g.measureText(text).width)+4),h=Math.ceil(size*1.05);c.width=w;c.height=h;
+    g.font=`${size}px "Jersey 15", sans-serif`;g.textBaseline='alphabetic';const y=Math.round(size*.82);
+    g.fillStyle='#000';for(const [dx,dy] of [[0,0],[2,0],[0,2],[2,2],[1,2],[2,1],[0,1],[1,0]])g.fillText(text,1+dx,y+dy-1);
+    const shade=g.createLinearGradient(0,y-size*.7,0,y);shade.addColorStop(0,'#fff');shade.addColorStop(1,'#8d8d8d');g.fillStyle=shade;g.fillText(text,2,y);
+    const px=g.getImageData(0,0,w,h).data,cols=[];
+    for(let x=0;x<w;x++){const col=[];let y0=0;
+      while(y0<h){if(px[(y0*w+x)*4+3]<128){y0++;continue}
+        const run=[];let y1=y0;while(y1<h&&px[(y1*w+x)*4+3]>=128){const i=(y1*w+x)*4;run.push(index(px[i],px[i+1],px[i+2]));y1++}
+        col.push(y0,run.length,0,...run,0);y0=y1}
+      col.push(255);cols.push(col)}
+    const data=new Uint8Array(8+w*4+cols.reduce((a,c)=>a+c.length,0)),v=new DataView(data.buffer);v.setInt16(0,w,true);v.setInt16(2,h,true);
+    let at=8+w*4;cols.forEach((col,x)=>{v.setInt32(8+x*4,at,true);data.set(col,at);at+=col.length});
+    return{name:doom2?'CWILV'+String(n).padStart(2,'0'):'WILV0'+n,data}});
+  const size=lumps.reduce((a,l)=>a+l.data.length,0),out=new Uint8Array(12+size+lumps.length*16),v=new DataView(out.buffer);
+  out.set([80,87,65,68]);v.setInt32(4,lumps.length,true);v.setInt32(8,12+size,true);
+  let pos=12;lumps.forEach((l,i)=>{const o=12+size+i*16;out.set(l.data,pos);v.setInt32(o,pos,true);v.setInt32(o+4,l.data.length,true);out.set(new TextEncoder().encode(l.name),o+8);pos+=l.data.length});
+  return out;
+}
 /* junta en un solo WAD los mapas generados uno a uno */
 function merge(wads){
   const lumps=wads.flatMap(w=>{const v=new DataView(w.buffer,w.byteOffset),n=v.getInt32(4,true),dir=v.getInt32(8,true);
@@ -918,6 +954,7 @@ function merge(wads){
 }
 const current=()=>({grid:grid.join(''),vars:{...vars},song:$('song').value});
 function changed(){save();campaign()}
+const campCode=()=>JSON.stringify({name:st.campName||undefined,campaign:st.camp});
 function campaign(){
   const list=st.camp=st.camp||[];
   $('camp').replaceChildren(...list.map((l,n)=>{
@@ -933,15 +970,15 @@ function campaign(){
     const size=document.createElement('span');size.className='hint';size.textContent=`${w} × ${h}`;row.appendChild(size);
     li.append(name,row);return li}));
   $('cadd').disabled=list.length>=8;$('cplay').disabled=$('cexp').disabled=$('sharec').disabled=!list.length;
-  prepare('camp',list.length?JSON.stringify({campaign:list}):'');
+  prepare('camp',list.length?campCode():'');if(document.activeElement!=$('campname'))$('campname').value=st.campName||'';
 }
 $('cadd').onclick=()=>{
   if(!info.solvable){$('msg').textContent='Solo se puede añadir un nivel que se pueda completar.';return}
-  const m=MISSIONS[st.m];st.camp.push({name:st.m<MISSIONS.length-1?m.n:'Nivel '+(st.camp.length+1),...current()});changed();$('msg').textContent='Nivel añadido a la campaña.'};
-$('cexp').onclick=()=>{$('code').closest('details').open=true;$('code').value=JSON.stringify({campaign:st.camp});$('code').select();navigator.clipboard?.writeText($('code').value).then(()=>$('msg').textContent='Campaña copiada.',()=>$('msg').textContent='Copia el código del cuadro.')};
+  const m=MISSIONS[st.m];st.camp.push({name:st.m<L?m.n:st.free[st.slot].named?st.free[st.slot].name:'Nivel '+(st.camp.length+1),...current()});changed();$('msg').textContent='Nivel añadido a la campaña.'};
+$('cexp').onclick=()=>{$('code').closest('details').open=true;$('code').value=campCode();$('code').select();navigator.clipboard?.writeText($('code').value).then(()=>$('msg').textContent='Campaña copiada.',()=>$('msg').textContent='Copia el código del cuadro.')};
 let replacing=null;
 function loadCampaign(text){
-  let list;try{list=JSON.parse(text).campaign}catch(e){}
+  let list,title='';try{const d=JSON.parse(text);list=d.campaign;if(typeof d.name=='string')title=d.name.trim().slice(0,32)}catch(e){}
   const ok=l=>l&&typeof l.grid=='string'&&SIZES[l.grid.length]&&/^[.#PEXkDm^htdIGrRyYwx]+$/.test(l.grid)&&l.grid.includes('P')&&/[EX]/.test(l.grid);
   if(!Array.isArray(list)||!list.length||list.length>8||!list.every(ok)){$('msg').textContent='Ese código de campaña no es válido.';return}
   /* segundo clic para no perder la campaña actual sin querer */
@@ -949,7 +986,7 @@ function loadCampaign(text){
   replacing=null;
   st.camp=list.map((l,n)=>({name:String(l.name||'Nivel '+(n+1)).slice(0,40),grid:l.grid,song:typeof l.song=='string'?l.song:'',
     vars:Object.fromEntries(Object.entries(l.vars||{}).filter(([k,v])=>k<l.grid.length&&typeof v=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(v)))}));
-  changed();$('msg').textContent='Campaña cargada.';
+  st.campName=title;changed();$('msg').textContent='Campaña cargada.';
 }
 window.claude?.hot?.snapshot(()=>({st}));
 const boot=d=>{start(d);arrive()};
