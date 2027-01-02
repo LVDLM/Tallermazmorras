@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Taller de Mazmorras</title>
-<meta name="claude:search" content="Juego en español para aprender diseño de niveles. Se dibuja una mazmorra en una cuadrícula, se prueba en 2D o en primera persona y se superan misiones. Permite usar texturas y sprites de un archivo WAD propio, al estilo Doom, y enviar un nivel o una campaña con un enlace. Aspecto de barra de estado de juego clásico.">
+<meta name="claude:search" content="Juego en español para aprender diseño de niveles. Se dibuja una mazmorra en una cuadrícula, se prueba en 2D o en primera persona y se superan misiones. Permite usar texturas y sprites de un archivo WAD o PK3 propio, al estilo Doom, y enviar un nivel o una campaña con un enlace. Aspecto de barra de estado de juego clásico.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="favicon-180.png">
@@ -121,8 +121,8 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
 <div class="panel" id="res" style="margin-bottom:10px">
   <div><label for="wad"><b>Recursos del juego (WAD)</b></label><input type="file" id="wad" accept=".wad" multiple>
     <div id="wadinfo" class="hint">Carga un WAD de Doom, Doom II o Freedoom. <a href="https://freedoom.github.io/download.html" target="_blank" rel="noopener">Descarga Freedoom gratis</a> si no tienes ninguno. Para un PWAD, selecciona a la vez el juego base. No se sube a ningún sitio.</div></div>
-  <div><label for="art"><b>Imágenes de otro juego (opcional)</b></label><input type="file" id="art" accept=".wad">
-    <div id="artinfo" class="hint">Por ejemplo, Heretic. Sus imágenes salen marcadas con ★ en los menús. Las reglas siguen siendo las de Doom.</div></div>
+  <div><label for="art"><b>Imágenes de otro juego o de un pack (opcional)</b></label><input type="file" id="art" accept=".wad,.pk3,.zip">
+    <div id="artinfo" class="hint">Un WAD (por ejemplo, Heretic) o un PK3. Sus imágenes salen marcadas con ★ en los menús. Las reglas siguen siendo las de Doom.</div></div>
 </div>
 <div class="row" id="picks" aria-label="Piezas"></div>
 <div id="menu" class="panel" hidden></div>
@@ -196,6 +196,8 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
 <script src="retos.js"></script>
 <script src="nivel.js"></script>
 <script src="doom.js"></script>
+<script src="fflate.js"></script>
+<script src="pk3.js"></script>
 <script src="piel.js"></script>
 <script src="nombres.js"></script>
 <script src="musica.js"></script>
@@ -603,8 +605,10 @@ const options=c=>{const [,type,prefs,only]=ROLES[c];
   const all=wad.names[type],own=all.filter(n=>FITS[c](n,all)&&firstFrame(n,all));
   return[...extra,...(own.length||extra.length?own:all)]};
 const fetchArt=(type,n)=>n[0]=='+'?skin.get(type,n.slice(1)):wad.get(type,n);
-function readWad(buffers){
-  const lumps=[];
+/* Con base (el WAD principal ya cargado), un archivo de imágenes puede venir sin paleta ni todo lo demás.
+   pk3 aporta entradas ya separadas y las texturas descritas en texto. */
+function readWad(buffers,base,pk3){
+  const lumps=pk3?pk3.lumps:[],art=base!==undefined;
   for(const buf of buffers){
     const v=new DataView(buf),u=new Uint8Array(buf),str=(o,n)=>String.fromCharCode(...u.subarray(o,o+n)).split('\0')[0].toUpperCase();
     if(buf.byteLength<12||!/^[IP]WAD$/.test(str(0,4)))throw Error('No es un archivo WAD.');
@@ -616,12 +620,29 @@ function readWad(buffers){
     }
   }
   const by=new Map(),flats=new Map(),sprites=new Map();
-  for(const l of lumps){by.set(l.name,l.data);if(l.zone=='flat'&&l.data.length>=4096)flats.set(l.name,l.data);if(l.zone=='spr'&&l.data.length)sprites.set(l.name,l.data)}
-  const pal=by.get('PLAYPAL');if(!pal)throw Error('Falta la paleta. Selecciona también el WAD base del juego.');
-  const color=Array.from({length:256},(_,i)=>(255<<24|pal[i*3+2]<<16|pal[i*3+1]<<8|pal[i*3])>>>0);
+  /* de cada entrada se guarda la ficha, no los datos: así un PK3 solo descomprime lo que se usa */
+  const textured=new Map(),full=new Map();
+  for(const l of lumps){
+    if(l.full)full.set(l.full.toUpperCase(),l);
+    if(l.zone=='tex'){textured.set(l.name,l);continue}
+    by.set(l.name,l);
+    if(l.zone=='flat'&&(pk3||l.data.length>=4096||isPng(l.data)))flats.set(l.name,l);
+    if(l.zone=='spr'&&(pk3||l.data.length))sprites.set(l.name,l);
+  }
+  const lump=n=>by.get(n)?.data??(art?wad:null)?.lumps.findLast(l=>l.name==n)?.data;
+  const pal=lump('PLAYPAL');
+  if(!pal&&!art)throw Error('Falta la paleta. Selecciona también el WAD base del juego.');
+  const colors=p=>Array.from({length:256},(_,i)=>(255<<24|p[i*3+2]<<16|p[i*3+1]<<8|p[i*3])>>>0);
+  let color=pal?colors(pal):null;
+  /* un archivo sin paleta propia usa la del WAD principal, aunque se cargue después */
+  const need=()=>{if(!color){const p=lump('PLAYPAL');if(!p)throw Error('Carga también un WAD de Doom o Freedoom.');color=colors(p)}};
   const view=d=>new DataView(d.buffer,d.byteOffset,d.byteLength);
   function blit(img,d,ox,oy){
-    if(!d||d.length<8||d[0]==137&&d[1]==80)return;
+    if(!d||d.length<8)return;
+    if(isPng(d)){const a=decodePng(d);
+      for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++){const p=a.d[y*a.w+x],px=x+ox,py=y+oy;if(p&&px>=0&&py>=0&&px<img.w&&py<img.h)img.d[py*img.w+px]=p}
+      return}
+    need();
     const v=view(d),w=v.getInt16(0,true);
     for(let cx=0;cx<w;cx++){
       if(cx+ox<0||cx+ox>=img.w)continue;
@@ -634,28 +655,44 @@ function readWad(buffers){
     }
   }
   const make=(w,h)=>{if(w<1||h<1||w>2048||h>2048)throw Error('Imagen con un tamaño no válido.');return{w,h,d:new Uint32Array(w*h)}};
-  const pn=by.get('PNAMES'),pnames=[],texdefs=new Map();
+  const pn=by.get('PNAMES')?.data,pnames=[],texdefs=new Map();
   if(pn){const v=view(pn);for(let i=0;i<v.getInt32(0,true);i++)pnames.push(String.fromCharCode(...pn.subarray(4+i*8,12+i*8)).split('\0')[0].toUpperCase())}
   for(const t of ['TEXTURE1','TEXTURE2']){
-    const d=by.get(t);if(!d)continue;const v=view(d);
+    const d=by.get(t)?.data;if(!d)continue;const v=view(d);
     for(let i=0;i<v.getInt32(0,true);i++){const o=v.getInt32(4+i*4,true);texdefs.set(String.fromCharCode(...d.subarray(o,o+8)).split('\0')[0].toUpperCase(),[v,o])}
   }
+  /* imágenes sueltas de textures/ y texturas compuestas de TEXTURES */
+  for(const [name,l] of textured)texdefs.set(name,l);
+  for(const text of pk3?pk3.defs:[])for(const t of parseTextures(text)){
+    const name=pk3.alias(t.name,t.zone);(t.zone=='flat'?flats:texdefs).set(name,t);
+  }
+  const part=n=>full.get(n.toUpperCase().replace(/\.[^./]*$/,''))?.data??lump(n.toUpperCase())??lumps.find(l=>l.full&&l.full.toUpperCase().split('/').at(-1)==n.toUpperCase())?.data;
+  const picture=d=>{if(isPng(d))return decodePng(d);need();const v=view(d),img=make(v.getInt16(0,true),v.getInt16(2,true));blit(img,d,0,0);return img};
+  const compose=t=>{const img=make(t.w,t.h);for(const p of t.parts)blit(img,part(p.patch),p.x,p.y);return img};
   const cache=new Map();
   function get(type,name){
     const id=type+name;if(cache.has(id))return cache.get(id);
     let img=null;
-    if(type=='tex'){const [v,o]=texdefs.get(name);img=make(v.getInt16(o+12,true),v.getInt16(o+14,true));
-      for(let i=0;i<v.getInt16(o+20,true);i++){const q=o+22+i*10;blit(img,by.get(pnames[v.getInt16(q+4,true)]),v.getInt16(q,true),v.getInt16(q+2,true))}}
-    else if(type=='flat'){img=make(64,64);const d=flats.get(name);for(let i=0;i<4096;i++)img.d[i]=color[d[i]]}
+    if(type=='tex'){const t=texdefs.get(name);
+      if(t.parts)img=compose(t);
+      else if(!Array.isArray(t))img=picture(t.data);
+      else{const [v,o]=t;img=make(v.getInt16(o+12,true),v.getInt16(o+14,true));
+        for(let i=0;i<v.getInt16(o+20,true);i++){const q=o+22+i*10;blit(img,lump(pnames[v.getInt16(q+4,true)]),v.getInt16(q,true),v.getInt16(q+2,true))}}}
+    else if(type=='flat'){const t=flats.get(name),d=t.parts?null:t.data;
+      if(t.parts||isPng(d)){const a=t.parts?compose(t):decodePng(d);img=make(64,64);
+        /* los suelos miden 64: lo que sea mayor o menor se ajusta */
+        for(let y=0;y<64;y++)for(let x=0;x<64;x++)img.d[y*64+x]=a.d[(y*a.h/64|0)*a.w+(x*a.w/64|0)]||0xff000000}
+      else{need();img=make(64,64);for(let i=0;i<4096;i++)img.d[i]=color[d[i]]}}
     else{const key=[...sprites.keys()].find(k=>k.startsWith(name+'A0'))||[...sprites.keys()].find(k=>k.startsWith(name+'A1'));
-      const d=sprites.get(key),v=view(d);img=make(v.getInt16(0,true),v.getInt16(2,true));blit(img,d,0,0)}
+      img=picture(sprites.get(key).data)}
     cache.set(id,img);return img;
   }
   const names={tex:[...texdefs.keys()].sort(),flat:[...flats.keys()].sort(),spr:[...new Set([...sprites.keys()].filter(k=>/^....A[01]/.test(k)).map(k=>k.slice(0,4)))].sort()};
-  if(!names.tex.length||!names.flat.length)throw Error('No encuentro texturas y suelos. Selecciona también el WAD base del juego.');
-  const image=d=>{const v=view(d),img=make(v.getInt16(0,true),v.getInt16(2,true));blit(img,d,0,0);return img};
+  if(art){if(!names.tex.length&&!names.flat.length&&!names.spr.length)throw Error('No encuentro texturas, suelos ni sprites que pueda usar.')}
+  else if(!names.tex.length||!names.flat.length)throw Error('No encuentro texturas y suelos. Selecciona también el WAD base del juego.');
+  const image=picture;
   return{get,names,image,lumps,doom:by.has('STBAR'),rotating:[...new Set([...sprites.keys()].filter(k=>/^....A[1-8]/.test(k)).map(k=>k.slice(0,4)))].sort(),
-    still:[...new Set([...sprites.keys()].filter(k=>/^....A0/.test(k)).map(k=>k.slice(0,4)))].sort(),pick:{},files:buffers.map(b=>new Uint8Array(b)),map01:by.has('MAP01')};
+    still:[...new Set([...sprites.keys()].filter(k=>/^....A0/.test(k)).map(k=>k.slice(0,4)))].sort(),pick:{},files:buffers.map(b=>new Uint8Array(b)),map01:by.has('MAP01'),skipped:pk3?pk3.skipped:0};
 }
 /* imagen por defecto de una pieza, y la que usa una ya colocada */
 const fallback=c=>ROLES[c][2].find(n=>wad.names[ROLES[c][1]].includes(n))||wad.names[ROLES[c][1]][0];
@@ -773,6 +810,7 @@ function pickers(){
 $('wad').onchange=async e=>{
   const files=[...e.target.files];if(!files.length)return;
   try{
+    if(files.some(f=>/\.(pk3|zip)$/i.test(f.name)))throw Error('Los PK3 se cargan en «Imágenes de otro juego», después del WAD.');
     const bufs=await Promise.all(files.map(f=>f.arrayBuffer()));
     bufs.sort((a,b)=>new Uint8Array(a)[0]-new Uint8Array(b)[0]); /* IWAD antes que PWAD */
     stop();closeMenu();const next=readWad(bufs);
@@ -784,16 +822,18 @@ $('wad').onchange=async e=>{
 $('art').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
-    const next=readWad([await f.arrayBuffer()]);stop();closeMenu();skin=next;
+    $('artinfo').textContent='Leyendo…';
+    const buf=await f.arrayBuffer(),head=new Uint8Array(buf,0,2),zip=head[0]==80&&head[1]==75;
+    const next=zip?readWad([],wad,readPk3(buf)):readWad([buf],wad);stop();closeMenu();skin=next;
     if(wad){for(const c in wad.pick)if(String(wad.pick[c]).startsWith('+'))delete wad.pick[c];refresh()}
-    $('artinfo').textContent=`${f.name}: ${skin.names.tex.length} texturas, ${skin.names.flat.length} suelos, ${skin.rotating.length+skin.still.length} sprites. `+(wad?'Elígelos en los menús (★).':'Carga ahora arriba un WAD de Doom o Freedoom.');
+    $('artinfo').textContent=`${f.name}: ${skin.names.tex.length} texturas, ${skin.names.flat.length} suelos, ${skin.rotating.length+skin.still.length} sprites. `+(skin.skipped?`${skin.skipped} archivos en formatos no admitidos (como JPG) se han omitido. `:'')+(wad?'Elígelos en los menús (★).':'Carga ahora arriba un WAD de Doom o Freedoom.');
   }catch(err){$('artinfo').textContent='No se pudo cargar: '+err.message}
 };
 /* ---------- Música: pistas del WAD o un archivo propio, una por misión ---------- */
 const player=new Audio();player.loop=true;
 function songList(){
   const sel=$('song'),want=(st.songs||[])[st.m]||'';sel.length=1;
-  for(const [w,mark] of [[wad,''],[skin,'+']])if(w)for(const l of w.lumps)if(Music.isSong(l.data))sel.add(new Option(l.name+(mark?' ★':''),mark+l.name));
+  for(const [w,mark] of [[wad,''],[skin,'+']])if(w)for(const l of w.lumps)if(!l.zone&&Music.isSong(l.data))sel.add(new Option(l.name+(mark?' ★':''),mark+l.name));
   if(player.src)sel.add(new Option('Mi archivo: '+player.dataset.name,'file'));
   sel.value=want;if(sel.selectedIndex<0)sel.value='';
 }
@@ -802,7 +842,7 @@ function startSong(v=$('song').value){
   stopSong();if(!v)return false;
   try{
     if(v=='file'){player.currentTime=0;player.play().catch(()=>$('msg').textContent='No se puede reproducir ese archivo.')}
-    else{const w=v[0]=='+'?skin:wad,name=v.replace('+','');if(!Music.play(w.lumps.findLast(l=>l.name==name).data))return false}
+    else{const w=v[0]=='+'?skin:wad,name=v.replace('+','');if(!Music.play(w.lumps.findLast(l=>l.name==name&&!l.zone).data))return false}
   }catch(e){$('msg').textContent='No se pudo leer esa pista.';return false}
   $('listen').textContent='■ Parar música';return true;
 }

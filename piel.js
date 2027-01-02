@@ -128,7 +128,7 @@ function applySkin(base,skin,uses){
          Se corta cuando la figura vuelve a crecer, porque ahí empieza otra secuencia. */
       const last=frames(theirs,false).filter(f=>f<'M').pop()||'@';
       let death=frames(theirs,true).filter(f=>f>last);if(!death.length)death=frames(theirs,true);
-      const height=f=>{const d=theirs.find(t=>t.name[4]==f&&t.name[5]=='0').data;return d[2]|d[3]<<8};
+      const height=f=>skin.image(theirs.find(t=>t.name[4]==f&&t.name[5]=='0').data).h;
       for(let i=1,low=death.length&&height(death[0]);i<death.length;i++){
         const h=height(death[i]);if(low<height(death[0])/2&&h>low*1.5+8){death=death.slice(0,i);break}low=Math.min(low,h)}
       for(const l of mine){
