@@ -4,11 +4,11 @@
 /* PNG -> {w,h,d:Uint32Array RGBA}; los píxeles transparentes quedan a 0 */
 function decodePng(u){
   const v=new DataView(u.buffer,u.byteOffset,u.byteLength),idat=[];
-  let w=0,h=0,depth=8,type=0,lace=0,plte=null,trns=null;
+  let w=0,h=0,depth=8,type=0,lace=0,plte=null,trns=null,anchor=null;
   for(let o=8;o+8<=u.length;){
     const len=v.getUint32(o),tag=String.fromCharCode(...u.subarray(o+4,o+8)),d=u.subarray(o+8,o+8+len);o+=len+12;
     if(tag=='IHDR'){w=v.getUint32(16);h=v.getUint32(20);depth=d[8];type=d[9];lace=d[12]}
-    else if(tag=='PLTE')plte=d;else if(tag=='tRNS')trns=d;else if(tag=='IDAT')idat.push(d);else if(tag=='IEND')break;
+    else if(tag=='PLTE')plte=d;else if(tag=='grAb')anchor=[v.getInt32(o-len-4),v.getInt32(o-len)];else if(tag=='tRNS')trns=d;else if(tag=='IDAT')idat.push(d);else if(tag=='IEND')break;
   }
   if(!w||!h||w>2048||h>2048)throw Error('Imagen con un tamaño no válido.');
   const all=new Uint8Array(idat.reduce((n,d)=>n+d.length,0));idat.reduce((at,d)=>(all.set(d,at),at+d.length),0);
@@ -37,7 +37,7 @@ function decodePng(u){
       }
     }
   }
-  return{w,h,d:out};
+  return anchor?{w,h,d:out,left:anchor[0],top:anchor[1]}:{w,h,d:out};
 }
 const isPng=d=>d.length>8&&d[0]==137&&d[1]==80&&d[2]==78&&d[3]==71;
 
@@ -91,6 +91,9 @@ function readPk3(buffer){
       if(/^(jpe?g|tga|dds|pcx|bmp)$/.test(ext)){skipped++;continue}
       if(folder=='sprites')add(file.slice(0,dot<0?8:Math.min(8,dot)).toUpperCase().replace(/\^/g,'\\'),'spr',e,base);
       else add(alias(base,zone),zone,e,parts.slice(k).join('/').replace(/\.[^.]*$/,''));
+    }else if(/^[A-Z0-9_]{4}[A-Z\[\]^][0-8]([A-Z\[\]^][0-8])?$/i.test(base)&&(ext=='png'||ext=='lmp'||!ext)){
+      /* un ZIP de sprites sueltos, sin carpeta sprites/: se reconocen por el nombre */
+      add(base.toUpperCase().replace(/\^/g,'\\'),'spr',e,base);
     }else if(parts.length<=2){
       const name=base.toUpperCase();
       if(name=='TEXTURES')defs.push(e);

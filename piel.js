@@ -30,6 +30,32 @@ function applySkin(base,skin,uses){
     const d=new Uint8Array(8+4*w+out.length),dv=new DataView(d.buffer);
     [w,h,left,top].forEach((n,i)=>dv.setInt16(i*2,n,true));cols.forEach((o,i)=>dv.setInt32(8+i*4,o,true));d.set(out,8+4*w);return d;
   }
+  /* alto de lo que se ve, sin el margen transparente */
+  function tall(a){let top=-1,end=-1;for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++)if(a.d[y*a.w+x]){if(top<0)top=y;end=y;break}return top<0?0:end-top+1}
+  /* Caída de un enemigo de fuera, como lista de imágenes hasta quedar en el suelo:
+     1) las suyas sin rotación, 2) otra secuencia del archivo que empiece de pie y acabe tumbada
+     (algunos packs le ponen otro nombre), 3) si no hay ninguna, se aplasta su propia imagen. */
+  function deathOf(name,theirs){
+    const still=list=>list.filter(l=>l.name[5]=='0').sort((a,b)=>a.name[4]<b.name[4]?-1:1);
+    /* se corta cuando la figura vuelve a crecer, porque ahí empieza otra secuencia */
+    const fall=list=>{const out=[];let low=0,first=0;for(const l of list){const a=skin.image(l.data),h=tall(a);
+      if(!out.length){first=low=h}else if(low<first/2&&h>low*1.5+8)break;low=Math.min(low,h);out.push(a)}return out};
+    const walk=theirs.filter(l=>l.name[5]!='0').map(l=>l.name[4]).filter(f=>f<'M').sort().pop()||'@';
+    const own=still(theirs),after=own.filter(l=>l.name[4]>walk),mine=fall(after.length?after:own);
+    if(mine.length>1)return mine;
+    const front=theirs.find(l=>l.name[4]=='A'&&(l.name[5]=='1'||l.name[5]=='0'))||theirs[0],a=skin.image(front.data),stand=tall(a);
+    const others=new Map();for(const l of skin.lumps)if(l.zone=='spr'){const k=l.name.slice(0,4);if(k!=name)(others.get(k)||others.set(k,[]).get(k)).push(l)}
+    let best=[],score=0;
+    for(const [k,list] of others){
+      if(list.some(l=>l.name[5]!='0')||list.length<3)continue;
+      const seq=still(list),h=tall(skin.image(seq[0].data));if(h<stand*.7||h>stand*1.4)continue;
+      const f=fall(seq),points=f.length+(k[0]==name[0]?.5:0);
+      if(f.length>=3&&tall(f[f.length-1])<h*.55&&points>score){best=f;score=points}
+    }
+    if(best.length)return best;
+    return[.82,.6,.4,.22].map(k=>{const w=Math.round(a.w*(1+(1-k)*.4)),h=Math.max(4,Math.round(a.h*k)),d=new Uint32Array(w*h);
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++)d[y*w+x]=a.d[(y*a.h/h|0)*a.w+(x*a.w/w|0)];return{w,h,d}});
+  }
   translate();
   const used=new Set(uses.map(u=>u.name));
   const free=(list,ok)=>{const n=list.find(n=>!used.has(n)&&ok.test(n));if(!n)throw Error('El WAD base no tiene huecos para injertar imágenes.');used.add(n);return n};
@@ -119,23 +145,18 @@ function applySkin(base,skin,uses){
       if(!host){map[c+'|'+full]=usable[0];continue}
       done.push(host);map[c+'|'+full]=host;
       const mine=lumps.filter(l=>l.name.startsWith(host)&&l.data.length);
-      if(c!='m'){const d=patch(img,img.w>>1,img.h);mine.forEach(l=>l.data=d);continue}
+      if(c!='m'){const d=patch(img,img.left??img.w>>1,img.top??img.h);mine.forEach(l=>l.data=d);continue}
       /* enemigo: se emparejan los fotogramas con rotación y los de muerte (sin rotación) */
       const theirs=skin.lumps.filter(l=>l.name.startsWith(name)&&l.zone=='spr');
       const frames=(list,dead)=>[...new Set(list.filter(l=>(l.name[5]=='0')==dead).map(l=>l.name[4]))].sort();
       const made=new Map();
-      /* muerte del otro juego: fotogramas sin rotación que siguen a los de movimiento, hasta quedar en el suelo.
-         Se corta cuando la figura vuelve a crecer, porque ahí empieza otra secuencia. */
-      const last=frames(theirs,false).filter(f=>f<'M').pop()||'@';
-      let death=frames(theirs,true).filter(f=>f>last);if(!death.length)death=frames(theirs,true);
-      const height=f=>skin.image(theirs.find(t=>t.name[4]==f&&t.name[5]=='0').data).h;
-      for(let i=1,low=death.length&&height(death[0]);i<death.length;i++){
-        const h=height(death[i]);if(low<height(death[0])/2&&h>low*1.5+8){death=death.slice(0,i);break}low=Math.min(low,h)}
+      const dies=deathOf(name,theirs);
       for(const l of mine){
-        const dead=l.name[5]=='0';let from=frames(mine,dead),to=dead?death:frames(theirs,false);if(!to.length)to=frames(theirs,!dead);
+        const dead=l.name[5]=='0';let from=frames(mine,dead),to=dead?dies:frames(theirs,false);if(!to.length)to=frames(theirs,true);
         /* el soldado de Doom muere con H-L y revienta con M-U: las dos secuencias deben acabar en el cadáver */
         const gib=GIBS[host]||'[';if(dead)from=from.filter(f=>(f<gib)==(l.name[4]<gib));
         const i=from.indexOf(l.name[4]),f=to[dead||from.length>to.length?Math.round(i*(to.length-1)/Math.max(1,from.length-1)):i];
+        if(dead){if(!made.has(f)){const a=f;made.set(f,patch(a,a.left??a.w>>1,a.top??a.h))}l.data=made.get(f);continue}
         let got,flip=false;
         for(const t of theirs){
           if(t.name[4]==f&&(t.name[5]==l.name[5]||t.name[5]=='0')){got=t;flip=false;break}
@@ -145,8 +166,8 @@ function applySkin(base,skin,uses){
         const key=got.name+flip;
         if(!made.has(key)){
           const a=skin.image(got.data);let m=a;
-          if(flip){m={w:a.w,h:a.h,d:new Uint32Array(a.w*a.h)};for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++)m.d[y*a.w+x]=a.d[y*a.w+a.w-1-x]}
-          made.set(key,patch(m,a.w>>1,a.h));
+          if(flip){m={w:a.w,h:a.h,top:a.top,left:a.left==null?undefined:a.w-a.left,d:new Uint32Array(a.w*a.h)};for(let y=0;y<a.h;y++)for(let x=0;x<a.w;x++)m.d[y*a.w+x]=a.d[y*a.w+a.w-1-x]}
+          made.set(key,patch(m,m.left??a.w>>1,m.top??a.h));
         }
         l.data=made.get(key);
       }
