@@ -71,7 +71,7 @@ select{padding:3px 6px;max-width:100%}summary{cursor:pointer;font-weight:600}
 #res{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 20px;margin:10px 0}
 #res b{display:block;font-weight:600;margin-bottom:3px}#res .hint{margin:3px 0 0}
 /* piezas */
-#picks{gap:5px;align-items:stretch}#picks .card{display:flex}
+#likebox{align-items:center;gap:8px;font-size:13px}#likebox[hidden]{display:none}#picks{gap:5px;align-items:stretch}#picks .card{display:flex}
 #picks button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:5px 6px;min-width:66px;font-size:12px;line-height:1.15}
 #picks .card button+button{min-width:0;padding:2px 3px;border-left-width:1px}
 #picks b{width:34px;height:34px;text-align:center;font-size:22px;line-height:34px}
@@ -125,6 +125,7 @@ dialog::backdrop{background:#000a}dialog h2{font-size:38px;margin:6px 0 0;color:
     <div id="artinfo" class="hint">Un WAD (por ejemplo, Heretic) o un PK3. Sus imágenes salen marcadas con ★ en los menús. Las reglas siguen siendo las de Doom.</div></div>
 </div>
 <div class="row" id="picks" aria-label="Piezas"></div>
+  <div class="row" id="likebox" hidden><label for="like" id="likelabel"></label><select id="like"></select></div>
 <div id="menu" class="panel" hidden></div>
 <div class="cols">
 <div>
@@ -382,6 +383,7 @@ function resize(n){
     const x=i%W,y=i/W|0;if(!x||!y||x==W-1||y==H-1)return;
     if(x<w-1&&y<h-1){g[y*w+x]=c;if(vars[i])v[y*w+x]=vars[i]}else if(c!='.')lost++;
   });
+  for(const k in vars)if(k[0]=='~')v[k]=vars[k];
   hist.push(snap());edit(g,v);
   $('msg').textContent=lost?'Parte del nivel ha quedado fuera. «Deshacer» la recupera.':'';
 }
@@ -513,7 +515,7 @@ $('sharec').onclick=()=>share('camp','Enlace de la campaña copiado.');
 function parseLevel(text){
   const [v,...rest]=text.trim().split('|'),n=c=>v.split(c).length-1,images={};let name='';
   try{const x=JSON.parse(rest.join('|')).name;if(typeof x=='string')name=x.trim().slice(0,32)}catch(e){}
-  try{for(const [k,m] of Object.entries(JSON.parse(rest.join('|')||'{}')))if(k<v.length&&typeof m=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(m))images[k]=m}catch(e){}
+  try{for(const [k,m] of Object.entries(JSON.parse(rest.join('|')||'{}')))if(typeof m=='string'&&(k<v.length&&/^\+?[A-Z0-9_-]{1,8}$/.test(m)||/^~[A-Z0-9_-]{1,8}$/.test(k)&&HOSTS.m.includes(m)))images[k]=m}catch(e){}
   if(!SIZES[v.length]||!/^[.#PEXkDm^htdIGrRyYwx]+$/.test(v)||n('P')>1||n('E')+n('X')>1)return null;
   return{grid:v,vars:images,name};
 }
@@ -806,6 +808,18 @@ function pickers(){
     }
     box.appendChild(card);
   }
+  behaviour();
+}
+/* un enemigo de otro juego toma la resistencia y los ataques de uno de Doom: aquí se elige cuál */
+const ENEMIES={POSS:'Zombi (soldado)',SPOS:'Sargento con escopeta',TROO:'Imp',SARG:'Demonio',HEAD:'Cacodemonio',BOS2:'Caballero infernal',BOSS:'Barón del infierno'};
+function behaviour(){
+  const n=wad&&tool=='m'?wad.pick.m:'',foreign=!!n&&n[0]=='+';
+  $('likebox').hidden=!foreign;if(!foreign)return;
+  const name=n.slice(1),have=[...wad.rotating,...wad.still],auto=hostFor(name),sel=$('like');
+  $('likelabel').textContent=name+' se comporta como';
+  sel.replaceChildren(...(auto?[]:[new Option('Automático','')]),...HOSTS.m.filter(h=>have.includes(h)).map(h=>new Option(ENEMIES[h],h)));
+  sel.value=vars['~'+name]||(have.includes(auto)?auto:sel.options[0].value);
+  sel.onchange=()=>{if(game||fps)return;hist.push(snap());const v={...vars};if(sel.value&&sel.value!=auto)v['~'+name]=sel.value;else delete v['~'+name];edit(grid,v)};
 }
 $('wad').onchange=async e=>{
   const files=[...e.target.files];if(!files.length)return;
@@ -916,8 +930,11 @@ async function launch(from){
   me.audio=$('fx').checked?Sounds():null;
   $('fpbox').hidden=false;$('mapbox').hidden=$('maphint').hidden=true;$('cursor').style.display='none';$('play3').textContent='■ Volver a editar';$('msg').textContent='Cargando el motor…';
   try{
-    const grafted=applySkin(wad,skin,[...uses.values()]),use=(c,n)=>grafted.map[c+'|'+n]||n;
+    const like={};for(const l of camp||[{vars}])for(const [k,v] of Object.entries(l.vars||{}))if(k[0]=='~')like[k.slice(1)]??=v;
+    const grafted=applySkin(wad,skin,[...uses.values()],like),use=(c,n)=>grafted.map[c+'|'+n]||n;
     pick.size=grafted.size;
+    /* cada enemigo de fuera ocupa un tipo de Doom: si el pedido ya está en el mapa, se avisa */
+    const notes=grafted.busy.map(b=>` Ojo: ${b.name} no puede actuar como ${ENEMIES[b.want]||b.want} porque ese enemigo ya está en el nivel; actúa como ${ENEMIES[b.got]||b.got}.`).join('');
     for(const c of ['.','C','#'])pick[c]=use(c,pick[c]);
     const heading=await titles(camp?camp.map(l=>l.name):[levelName()],doom2);
     if(id!==run)return;
@@ -930,10 +947,10 @@ async function launch(from){
         if(id!==run)return;const heap=mod.HEAPU8,d=image.data;
         for(let i=0;i<w*h*4;i+=4){d[i]=heap[ptr+i+2];d[i+1]=heap[ptr+i+1];d[i+2]=heap[ptr+i];d[i+3]=255}
         fx.putImageData(image,0,0);
-        if(!me.shown){me.shown=true;if(!camp)$('msg').textContent='Clic en la imagen para apuntar con el ratón (Esc lo suelta). WASD mover · espacio o botón derecho: abrir · clic o F: disparar.'}
+        if(!me.shown){me.shown=true;if(!camp)$('msg').textContent='Clic en la imagen para apuntar con el ratón (Esc lo suelta). WASD mover · espacio o botón derecho: abrir · clic o F: disparar.'+notes}
       },
       level(n){if(id!==run||!camp)return;play(n-1);
-        $('msg').textContent=`Nivel ${n} de ${camp.length}: ${camp[n-1].name}. WASD mover · espacio: abrir · clic o F: disparar.`},
+        $('msg').textContent=`Nivel ${n} de ${camp.length}: ${camp[n-1].name}. WASD mover · espacio: abrir · clic o F: disparar.`+notes},
       won(n){if(id!==run)return;
         if(camp&&n<camp.length){[...held].forEach(c=>send(c,false));
           $('msg').textContent=`¡${camp[n-1].name} superado! Pulsa espacio para pasar al siguiente nivel.`;return}
@@ -1025,7 +1042,7 @@ function loadCampaign(text){
   if(st.camp.length&&replacing!==text){replacing=text;$('msg').textContent='Ya tienes una campaña. Pulsa «Cargar lo pegado» otra vez para sustituirla.';return}
   replacing=null;
   st.camp=list.map((l,n)=>({name:String(l.name||'Nivel '+(n+1)).slice(0,40),grid:l.grid,song:typeof l.song=='string'?l.song:'',
-    vars:Object.fromEntries(Object.entries(l.vars||{}).filter(([k,v])=>k<l.grid.length&&typeof v=='string'&&/^\+?[A-Z0-9_-]{1,8}$/.test(v)))}));
+    vars:Object.fromEntries(Object.entries(l.vars||{}).filter(([k,v])=>typeof v=='string'&&(k<l.grid.length&&/^\+?[A-Z0-9_-]{1,8}$/.test(v)||/^~[A-Z0-9_-]{1,8}$/.test(k)&&HOSTS.m.includes(v))))}));
   st.campName=title;changed();$('msg').textContent='Campaña cargada.';
 }
 window.claude?.hot?.snapshot(()=>({st}));

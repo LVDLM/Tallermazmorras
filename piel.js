@@ -2,12 +2,19 @@
    uses: [{c:pieza,name:imagen}]; los nombres con "+" vienen del otro WAD. Devuelve el WAD y, por cada uno, el nombre que debe usar el mapa. */
 const HOSTS={m:['POSS','SPOS','TROO','SARG','BOS2','BOSS','HEAD'],k:['BKEY','BSKU'],r:['RKEY','RSKU'],y:['YKEY','YSKU'],h:['STIM','MEDI','BON1'],t:['BON2','ARM1','ARM2','SOUL','BPAK'],w:['SHOT','MGUN','LAUN','PLAS','CSAW','BFUG'],
   x:['COLU','CBRA','CAND','ELEC','COL1','COL2','COL3','COL4','TRE1','TRE2','TBLU','TGRN','TRED','SMBT','SMGT','SMRT','SMIT','POL1','POL5','FCAN']};
+/* enemigos de otros juegos que son versiones de uno de Doom */
+const SAME={BARO:'BOSS'};
+/* como quién actúa un enemigo de fuera si no se elige otra cosa (undefined: el primer tipo libre) */
+const hostFor=name=>HOSTS.m.includes(name)?name:SAME[name];
 /* letra en la que empieza la muerte violenta de cada enemigo base ('[' si no tiene) */
 const GIBS={POSS:'M',SPOS:'M',TROO:'N'};
 const FONT={A:'010101111101101',B:'110101110101110',C:'011100100100011',D:'110101101101110',E:'111100110100111',H:'101101111101101',I:'111010010010111',L:'100100100100111',M:'101111111101101',N:'110101101101101',R:'110101110101101',S:'011100010001110',T:'111010010010010',U:'101101101101111','.':'000000000000010'};
 const BIG={'M':['10001', '11011', '10101', '10001', '10001', '10001'],'U':['10001', '10001', '10001', '10001', '10001', '01110'],'N':['10001', '11001', '10101', '10011', '10001', '10001'],'I':['111', '010', '010', '010', '010', '111'],'C':['01111', '10000', '10000', '10000', '10000', '01111'],'.':['0', '0', '0', '0', '0', '1'],'S':['01111', '10000', '01110', '00001', '00001', '11110'],'A':['01110', '10001', '10001', '11111', '10001', '10001'],'L':['10000', '10000', '10000', '10000', '10000', '11111'],'D':['11110', '10001', '10001', '10001', '10001', '11110'],'R':['11110', '10001', '10001', '11110', '10010', '10001']};
-function applySkin(base,skin,uses){
-  const map={},sizes={};
+function applySkin(base,skin,uses,like={}){
+  const map={},sizes={},busy=[];
+  /* primero los que piden un comportamiento concreto, para que otro no les quite el tipo */
+  const wanted=u=>u.c=='m'&&u.name[0]=='+'?like[u.name.slice(1)]||hostFor(u.name.slice(1)):undefined;
+  uses=[...uses].sort((a,b)=>!wanted(a)-!wanted(b));
   const src=base.files[0],v=new DataView(src.buffer,src.byteOffset,src.byteLength),text=(d,o)=>String.fromCharCode(...d.subarray(o,o+8)).split('\0')[0].toUpperCase();
   const lumps=[];
   for(let i=0,n=v.getInt32(4,true),dir=v.getInt32(8,true);i<n;i++){const o=dir+i*16,p=v.getInt32(o,true);lumps.push({name:text(src,o+8),data:src.subarray(p,p+v.getInt32(o+4,true))})}
@@ -141,10 +148,12 @@ function applySkin(base,skin,uses){
     }else{
       /* cada imagen distinta necesita su propio tipo del juego base */
       const usable=HOSTS[c].filter(h=>lumps.some(l=>l.name.startsWith(h))),done=hosted[c]||(hosted[c]=[]);
-      const host=usable.find(h=>!taken.has(h)&&!done.includes(h));
+      const want=wanted({c,name:full}),free=h=>usable.includes(h)&&!taken.has(h)&&!done.includes(h);
+      const host=free(want)?want:usable.find(free);
+      if(want&&host!=want)busy.push({name,want,got:host||usable[0]});
       if(!host){map[c+'|'+full]=usable[0];continue}
       done.push(host);map[c+'|'+full]=host;
-      const mine=lumps.filter(l=>l.name.startsWith(host)&&l.data.length);
+      const mine=lumps.filter(l=>l.name.startsWith(host)&&/^....[^0-9][0-8]/.test(l.name)&&l.data.length);
       if(c!='m'){const d=patch(img,img.left??img.w>>1,img.top??img.h);mine.forEach(l=>l.data=d);continue}
       /* enemigo: se emparejan los fotogramas con rotación y los de muerte (sin rotación) */
       const theirs=skin.lumps.filter(l=>l.name.startsWith(name)&&l.zone=='spr');
@@ -178,5 +187,5 @@ function applySkin(base,skin,uses){
   const shared=new Map();let pos=12;const dir=all.map(l=>{if(!shared.has(l.data)){shared.set(l.data,pos);out.set(l.data,pos);pos+=l.data.length}return[shared.get(l.data),l.data.length,l.name]});
   put(0,'IWAD');ov.setInt32(4,all.length,true);ov.setInt32(8,pos,true);
   dir.forEach(([p,n,name],i)=>{ov.setInt32(pos+i*16,p,true);ov.setInt32(pos+i*16+4,n,true);put(pos+i*16+8,name)});
-  return{iwad:out.subarray(0,pos+all.length*16),map,size:sizes};
+  return{iwad:out.subarray(0,pos+all.length*16),map,size:sizes,busy};
 }
