@@ -595,7 +595,7 @@ const isGate=n=>/GATE|GATM|GRATE|GRTE|BARS|^MIDGR|MIDBAR|FENCE|PORTC/.test(n);
 const isHazard=n=>/^(NUKAGE|LAVA|BLOOD|SLIME0[1-8]|FWATER|SWATER|FLTLAVA|FLTSLUD|FLTWAWA|FLTFLWW|FLATHUH|X_)/.test(n);
 const isPad=n=>/^(GATE\d|FLTTELE|TELE|FLAT22|F_023)/.test(n);
 const FITS={'#':(n,all)=>!/^(SW|SKY|AAS)/.test(n)&&!isDoor(n),I:isSwitch,X:isSwitch,d:isDoor,D:isDoor,R:isDoor,Y:isDoor,
-  G:n=>isGate(n)||/^(BIGDOOR[47]|SPCDOOR)/.test(n),'^':isHazard,E:isPad,'.':n=>!isHazard(n)&&!isPad(n),C:n=>!isHazard(n)&&!isPad(n)};
+  G:n=>isGate(n)||/^(BIGDOOR[47]|SPCDOOR)/.test(n),'^':isHazard,E:isPad,'.':n=>!isHazard(n)&&!isPad(n)&&!/^CEIL/.test(n),C:n=>!isHazard(n)&&!isPad(n)};
 const ANIMATED=/^(NUKAGE|FWATER|SWATER|LAVA|BLOOD|SLIME0|BFALL|SFALL|BLODGR|BLODRIP|SLADRIP|FIREBLU|FIRELAV|FIREMAG|GSTFONT|ROCKRED|DBRAIN|FLTWAWA|FLTLAVA|FLTSLUD|FLTFLWW|FLATHUH|FLTTELE)(\d+)$/;
 const firstFrame=(n,all)=>{const m=n.match(ANIMATED);return!m||!all.some(o=>{const k=o.match(ANIMATED);return k&&k[1]==m[1]&&+k[2]<+m[2]&&(m[1]!='SLIME0'||+m[2]<5)})};
 const KEYNAMES=['BKEY','BSKU','RKEY','RSKU','YKEY','YSKU'];
